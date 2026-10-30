@@ -872,6 +872,8 @@ const RUST_PATCHES = [
     ['cell-picture-band-composer', 'src/renderer/composer.rs'],
     ['cell-picture-band-document', 'src/document_core/commands/document.rs'],
     ['hard-break-keep-typeset', 'src/renderer/typeset.rs'],
+    ['reset-no-rewind-table-layout', 'src/renderer/layout/table_layout.rs'],
+    ['reset-unit-keep-typeset', 'src/renderer/typeset.rs'],
   ].flatMap(([id, file]) => {
     const blocks = fs.readFileSync(path.join(HERE, 'patches', `${id}.rs`), 'utf8').replace(/\r\n/g, '\n')
       .replace(/^\/\/ ==== find ====\n/, '').split('\n// ==== next ====\n').map((b) => b.split('\n// ==== replace ====\n'));
