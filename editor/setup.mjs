@@ -887,6 +887,7 @@ const RUST_PATCHES = [
     ['float-tail-spacing-layout', 'src/renderer/layout.rs'],
     ['float-tail-spacing-table-partial', 'src/renderer/layout/table_partial.rs'],
     ['float-tail-spacing-table-layout', 'src/renderer/layout/table_layout.rs'],
+    ['neg-offset-om-table-partial', 'src/renderer/layout/table_partial.rs'],
   ].flatMap(([id, file]) => {
     const blocks = fs.readFileSync(path.join(HERE, 'patches', `${id}.rs`), 'utf8').replace(/\r\n/g, '\n')
       .replace(/^\/\/ ==== find ====\n/, '').split('\n// ==== next ====\n').map((b) => b.split('\n// ==== replace ====\n'));
