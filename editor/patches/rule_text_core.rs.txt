@@ -7,6 +7,7 @@ use super::super::hwpunit_to_px;
 use crate::model::style::Alignment;
 use super::{LayoutEngine, LayoutRect, PageLayoutContext};
 use crate::model::paragraph::Paragraph;
+use crate::renderer::layout::CellContext;
 
 /// 줄 안 낱개의 왼쪽 위치(줄 시작 기준 HWPUNIT). 개수 + 1 개
 fn line_positions(widths: &[(i64, i64, bool)], avail: i64, align: Alignment, stretch: bool) -> (i64, Vec<i64>) {
@@ -81,6 +82,7 @@ impl LayoutEngine {
         end_line: usize,
         section_index: usize,
         para_index: usize,
+        cell_ctx: Option<&CellContext>,
     ) -> Option<f64> {
         if !styles.rule_lines() || std::env::var("CLAUDE_OLD_TEXT").is_ok() {
             return None;
@@ -167,7 +169,7 @@ impl LayoutEngine {
                         section_index: Some(section_index),
                         para_index: Some(para_index),
                         char_start: Some(l.char_start + k),
-                        cell_context: None,
+                        cell_context: cell_ctx.cloned(),
                         is_para_end: li == last_line && ri + 1 == run_count,
                         is_line_break_end: l.has_line_break && ri + 1 == run_count,
                         rotation: 0.0,
