@@ -254,6 +254,25 @@ def simulate(doc, sec):
     mg = pp.find(HP + "margin")
     col_w = int(pp.get("height" if pp.get("landscape") == "NARROWLY" else "width")) - int(mg.get("left")) - int(mg.get("right")) - int(mg.get("gutter", 0))
 
+    carried = []  # 다음 쪽 맨 위에 놓일 개체: (조각 수 - 1, 바닥)
+    margin_top = int(mg.get("top")) + int(mg.get("header"))
+    paper_h = int(pp.get("width" if pp.get("landscape") == "NARROWLY" else "height"))
+
+    def next_page():
+        # 새 쪽: 넘어온 개체가 있으면 맨 위부터 놓는다
+        nonlocal page, floats, note_used, y
+        page += 1
+        floats = []
+        note_used = 0
+        y = 0
+        for extra, bot in carried:
+            page += extra
+            if extra:
+                floats = []
+            top = floats[-1][1] if floats else 0
+            floats.append((top, top + bot))
+        carried.clear()
+
     def below(top, h):
         for fa, fb in sorted(floats):
             if top < fb and top + h > fa:
@@ -285,10 +304,7 @@ def simulate(doc, sec):
         col_break = p.get("columnBreak") == "1" and not after_split
         after_split = False
         if pi and (p.get("pageBreak") == "1" or col_break or brk.get("pageBreakBefore") == "1") and (y > 0 or floats):
-            page += 1
-            y = 0
-            floats = []
-            note_used = 0
+            next_page()
         heights = [R.line_height(doc, p, i) for i in range(len(segs))]
         spacing = [int(x.get("spacing")) for x in segs]
         # 줄을 시험으로 놓아 몇 줄이 이 쪽에 드는지 본다
@@ -337,17 +353,14 @@ def simulate(doc, sec):
                 j += 1
         if move_all:
             # 앞 문단이 다음 문단과 함께면 이어진 묶음까지 함께 넘어가지만, 시제품은 줄 위치만 본다
-            page += 1
-            y = 0
-            floats = []
-            note_used = 0
+            next_page()
             ty = below(prev, heights[0])
         empty = not R.has_text(p)
         lines_of = object_lines(p)
         tb = {}
         for oi, o in enumerate(R.objects(p)):
             P = o.find(HP + "pos")
-            if P.get("treatAsChar") != "0" or P.get("vertRelTo") != "PARA":
+            if P.get("treatAsChar") != "0":
                 continue
             wrap = o.get("textWrap", "")
             # 어울림 개체는 양옆 빈 폭이 모두 최소 구간 폭보다 좁으면 줄을 막는다
@@ -356,6 +369,8 @@ def simulate(doc, sec):
                 w = int(o.find(HP + "sz").get("width"))
                 w += (int(om.get("left")) + int(om.get("right"))) if om is not None else 0
                 left = max(R.sgn(P.get("horzOffset")), 0) if P.get("horzAlign") == "LEFT" else col_w - w
+                if P.get("horzRelTo") == "PAPER" and P.get("horzAlign") == "LEFT":
+                    left -= int(mg.get("left")) + int(mg.get("gutter", 0))
                 if max(left, col_w - left - w) < 1440:
                     wrap = "TOP_AND_BOTTOM"
             if wrap == "TOP_AND_BOTTOM":
@@ -366,27 +381,70 @@ def simulate(doc, sec):
         for i in range(n):
             base = cur - prev if i == 0 else cur
             fragmented = False
+            own_carried = False
             for o in tb.get(i, []):
                 P = o.find(HP + "pos")
                 a, b = R.outer(o)
                 # 캡션은 개체 바깥 상자에 들어간다
                 b += R.caption_extra(doc, o)
                 off = max(R.sgn(P.get("vertOffset")), 0)
+                rel = P.get("vertRelTo")
+                if rel != "PARA":
+                    # 쪽 기준 개체는 앵커와 무관하게 놓인다
+                    org = -margin_top if rel == "PAPER" else 0
+                    area = paper_h if rel == "PAPER" else bh
+                    h = R.obj_height(doc, o)
+                    if h is None:
+                        return None
+                    va = P.get("vertAlign")
+                    if va == "BOTTOM":
+                        org += area - (a + h + b) - 2 * off
+                    elif va == "CENTER":
+                        org += (area - (a + h + b)) // 2 - off
+                    floats.append((org + off, org + off + a + h + b))
+                    continue
                 top = below(base + off, a + b + 1)
-                if o.tag == HP + "tbl":
+                if o.tag == HP + "tbl" and carried:
+                    # 앞 개체가 다음 쪽으로 넘어갔으면 이 표도 그 아래부터 놓인다
+                    ch = sum(x[1] for x in carried)
+                    fr = split(doc, o, bh - 1 - ch - a - b, bh - 1 - a - b) if o.get("pageBreak") != "NONE" else None
+                    h = R.obj_height(doc, o)
+                    if h is None:
+                        return None
+                    last = h if fr is None else fr[-1]
+                    carried.append((0 if fr is None else len(fr) - 1, a + last + b))
+                    own_carried = True
+                elif o.tag == HP + "tbl":
                     fr = split(doc, o, bh - 1 - top - a - b, bh - 1 - a - b) if o.get("pageBreak") != "NONE" else None
                     h = R.obj_height(doc, o)
                     if h is None:
                         return None
-                    if fr is None or len(fr) == 1:
+                    if fr is None and top + a + h + b >= bh and top > 0:
+                        if P.get("flowWithText") == "1":
+                            # 나눌 수 없는 표가 안 들어가면 다음 쪽 맨 위로 간다
+                            carried.append((0, a + h + b))
+                            own_carried = True
+                        else:
+                            # 본문과 함께 움직이지 않는 표는 쪽 안으로 올라온다
+                            top = max(bh - (a + h + b), 0)
+                            floats.append((top, top + a + h + b))
+                    elif fr is None or len(fr) == 1:
                         floats.append((top, top + a + (h if fr is None else fr[0]) + b))
                     else:
-                        page += len(fr) - 1
-                        floats = [(0, a + fr[-1] + b)]
+                        # 앞서 넘어온 개체가 있으면 그 아래에 놓는다
+                        page += len(fr) - 2
+                        next_page()
+                        st = floats[-1][1] if floats and len(fr) == 2 else 0
+                        floats = [(0, st + a + fr[-1] + b)]
                         fragmented = True
                         after_split = True
                 else:
                     floats.append((top, top + a + int(o.find(HP + "sz").get("height")) + b))
+            if own_carried and not empty:
+                next_page()
+                cur = 0
+                if i == 0:
+                    out[pi] = (page, 0, False)
             # 앵커 줄만 있는 빈 문단의 첫 줄은 자기 개체에 비키지 않고 제자리에 남는다
             if fragmented:
                 cur = floats[-1][1] if i else 0
@@ -395,15 +453,19 @@ def simulate(doc, sec):
                     # 앵커 줄은 앞쪽에 남았다. 새 쪽 커서는 맨 위이고 다음 줄은 조각 바닥에 비킨다(위 간격이 묻힌다)
                     y = 0
                     break
-            if not (i == 0 and empty and tb.get(0)):
+            # 빈 앵커 줄은 자기 개체에 비키지 않는다. 글자처럼 취급 개체가 든 줄은 빈 줄이 아니다
+            own_para = any(o.find(HP + "pos").get("vertRelTo") == "PARA" for o in tb.get(0, [])) and not any(
+                o.find(HP + "pos").get("treatAsChar") == "1" for o in R.objects(p)
+            )
+            if not (i == 0 and empty and own_para):
                 cur = below(cur, heights[i])
                 if i == 0:
                     out[pi] = (page, cur, False)
             if not fits(cur, heights[i], notes.get(i, [])) and (i > 0 or cur > 0):
-                page += 1
-                floats = []
-                note_used = 0
+                next_page()
                 cur = 0
+                if i == 0:
+                    out[pi] = (page, cur, False)
             # 각주는 줄을 놓은 뒤 등록한다
             note_used = note_cost(notes.get(i, []))
             y = cur + heights[i] + spacing[i]

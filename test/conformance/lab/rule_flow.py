@@ -41,6 +41,10 @@ class Doc:
         for pp in etree.fromstring(z.read("Contents/header.xml")).iter(HH + "paraPr"):
             b = pp.find(HH + "breakSetting")
             self.brk[pp.get("id")] = dict(b.attrib) if b is not None else {}
+        self.char_h = {
+            c.get("id"): int(c.get("height", 0))
+            for c in etree.fromstring(z.read("Contents/header.xml")).iter(HH + "charPr")
+        }
         self.sections = [
             etree.fromstring(z.read(n))
             for n in sorted(z.namelist())
@@ -91,7 +95,9 @@ def line_height(doc, p, seg_idx):
     if tacs and seg_idx < len(tacs) and len(lines(p)) == len(tacs):
         t = tacs[seg_idx]
         a, b = outer(t)
-        return obj_height(doc, t) + a + b + caption_extra(doc, t)
+        # 줄 높이는 표와 그 줄 글자 크기 중 큰 값이다
+        size = max((doc.char_h.get(r.get("charPrIDRef"), 0) for r in p.findall(HP + "run")), default=0)
+        return max(obj_height(doc, t) + a + b + caption_extra(doc, t), size)
     return th
 
 
@@ -126,7 +132,8 @@ def stack(doc, paras):
             return None
         # 개체 기준은 문단 위 간격을 뺀 자리다
         anchor = y
-        empty_anchor = not has_text(p)
+        # 빈 문단 첫 줄은 자기 개체에만 비키지 않는다
+        empty_anchor = False
         for o in objects(p):
             P = o.find(HP + "pos")
             if P.get("treatAsChar") != "0" or P.get("vertRelTo") != "PARA":
@@ -135,12 +142,18 @@ def stack(doc, paras):
             h = obj_height(doc, o)
             if h is None:
                 return None
-            if o.get("textWrap", "TOP_AND_BOTTOM") == "TOP_AND_BOTTOM" and P.get("flowWithText") == "1":
+            wrap = o.get("textWrap", "TOP_AND_BOTTOM")
+            if wrap in ("TOP_AND_BOTTOM", "SQUARE") and P.get("flowWithText") == "1":
                 off = sgn(P.get("vertOffset"))
                 top = max(anchor + max(off, 0), 0)
+                if wrap == "SQUARE":
+                    # 어울림 개체는 줄을 막지 않아도 칸을 키운다
+                    bottom = max(bottom, top + a + h + b)
+                    continue
                 top = below(top, a + h + b)
                 floats.append((top, top + a + h + b))
                 bottom = max(bottom, top + a + h + b)
+                empty_anchor = not has_text(p)
         for i, s in enumerate(segs):
             h = line_height(doc, p, i)
             if i == 0:

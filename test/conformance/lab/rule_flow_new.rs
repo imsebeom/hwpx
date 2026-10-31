@@ -6,7 +6,7 @@ use crate::model::document::Document;
 use crate::model::paragraph::Paragraph;
 use crate::model::document::Section;
 use crate::model::paragraph::ColumnBreakType;
-use crate::model::shape::{CaptionDirection, CommonObjAttr, HorzAlign, TextWrap, VertRelTo};
+use crate::model::shape::{CaptionDirection, CommonObjAttr, HorzAlign, HorzRelTo, TextWrap, VertAlign, VertRelTo};
 use crate::model::table::{Cell, Table, TablePageBreak};
 
 /// 문단 위아래 간격(HWPUNIT)
@@ -58,11 +58,20 @@ fn line_height(doc: &Document, p: &Paragraph, i: usize) -> Option<i32> {
         .collect();
     if !tacs.is_empty() && i < tacs.len() && p.line_segs.len() == tacs.len() {
         let t = tacs[i];
+        // 줄 높이는 표와 그 줄 글자 크기 중 큰 값이다
+        let size = p
+            .char_shapes
+            .iter()
+            .filter_map(|r| doc.doc_info.char_shapes.get(r.char_shape_id as usize))
+            .map(|c| c.base_size)
+            .max()
+            .unwrap_or(0);
         return Some(
-            table_height(doc, t)?
+            (table_height(doc, t)?
                 + t.outer_margin_top as i32
                 + t.outer_margin_bottom as i32
-                + caption_extra(doc, t),
+                + caption_extra(doc, t))
+            .max(size),
         );
     }
     Some(p.line_segs[i].text_height)
@@ -79,12 +88,13 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
             return None;
         }
         let anchor = y;
-        let empty_anchor = !has_text(p);
+        // 빈 문단 첫 줄은 자기 개체에만 비키지 않는다
+        let mut empty_anchor = false;
         for c in &p.controls {
             let Some(cm) = object_common(c) else { continue };
             if cm.treat_as_char
                 || !matches!(cm.vert_rel_to, VertRelTo::Para)
-                || !matches!(cm.text_wrap, TextWrap::TopAndBottom)
+                || !matches!(cm.text_wrap, TextWrap::TopAndBottom | TextWrap::Square)
                 || !cm.flow_with_text
             {
                 continue;
@@ -98,6 +108,11 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
                 _ => (cm.margin.top as i32, cm.margin.bottom as i32, cm.height as i32),
             };
             let mut top = (anchor + signed(cm.vertical_offset).max(0)).max(0);
+            // 어울림 개체는 줄을 막지 않아도 칸을 키운다
+            if matches!(cm.text_wrap, TextWrap::Square) {
+                bottom = bottom.max(top + a + h + b);
+                continue;
+            }
             floats.sort();
             for &(fa, fb) in &floats {
                 if top < fb && top + a + h + b > fa {
@@ -106,13 +121,13 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
             }
             floats.push((top, top + a + h + b));
             bottom = bottom.max(top + a + h + b);
+            empty_anchor = !has_text(p);
         }
         floats.sort();
         for i in 0..p.line_segs.len() {
             let h = line_height(doc, p, i)?;
             let mut top = if i == 0 { y + prev } else { y };
-            // 칸 안 빈 문단의 첫 줄은 개체에 비키지 않는다(저장 sz 대조로 확인)
-            if !(i == 0 && empty_anchor && !floats.is_empty()) {
+            if !(i == 0 && empty_anchor) {
                 for &(fa, fb) in &floats {
                     if top < fb && top + h > fa {
                         top = fb;
@@ -375,6 +390,11 @@ fn control_lines(p: &Paragraph) -> Vec<usize> {
     p.control_text_positions()
         .iter()
         .map(|&pos| {
+            // 글 없는 문단은 위치가 컨트롤 순번이다
+            if p.char_offsets.is_empty() {
+                let off = pos as u32 * 8;
+                return p.line_segs.iter().rposition(|s| s.text_start <= off).unwrap_or(0);
+            }
             let base = if pos == 0 {
                 0
             } else {
@@ -402,22 +422,34 @@ fn object_caption_extra(doc: &Document, c: &Control) -> i32 {
     stack(doc, &c.paragraphs).unwrap_or(0) + c.spacing as i32
 }
 
-/// 문서 구역을 규칙으로 쌓는다. 반환: (쪽 수, 문단마다 (쪽, 첫 줄 위치)). 줄 배치 없는 문단이 있으면 None
-pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>)> {
-    let pd = &sec.section_def.page_def;
-    let height = if pd.landscape { pd.width } else { pd.height } as i32;
-    let bh = height - (pd.margin_top + pd.margin_bottom + pd.margin_header + pd.margin_footer) as i32;
-    let width = if pd.landscape { pd.height } else { pd.width } as i32;
-    let col_w = width - (pd.margin_left + pd.margin_right + pd.margin_gutter) as i32;
-    let fs = &sec.section_def.footnote_shape;
-    // HWPX 파서: aboveLine = separator_margin_top, belowLine = note_spacing, betweenNotes = raw_unknown
-    let note_first = fs.separator_margin_top as i32 + fs.note_spacing as i32;
-    let note_gap = fs.raw_unknown as i32;
-    let (mut page, mut y, mut note_used, mut after_split) = (1u32, 0i32, 0i32, false);
-    let mut floats: Vec<(i32, i32)> = Vec::new();
-    let mut out = Vec::with_capacity(sec.paragraphs.len());
-    let below = |floats: &[(i32, i32)], mut top: i32, h: i32| -> i32 {
-        let mut f = floats.to_vec();
+/// 쌓는 중의 쪽 상태
+struct Flow {
+    page: u32,
+    y: i32,
+    note_used: i32,
+    floats: Vec<(i32, i32)>,
+    /// 다음 쪽 맨 위에 놓일 개체: (조각 수 - 1, 바닥)
+    carried: Vec<(u32, i32)>,
+}
+
+impl Flow {
+    fn next_page(&mut self) {
+        self.page += 1;
+        self.floats.clear();
+        self.note_used = 0;
+        self.y = 0;
+        for (extra, bot) in std::mem::take(&mut self.carried) {
+            self.page += extra;
+            if extra > 0 {
+                self.floats.clear();
+            }
+            let top = self.floats.last().map_or(0, |f| f.1);
+            self.floats.push((top, top + bot));
+        }
+    }
+
+    fn below(&self, mut top: i32, h: i32) -> i32 {
+        let mut f = self.floats.clone();
         f.sort();
         for (a, b) in f {
             if top < b && top + h > a {
@@ -425,7 +457,33 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
             }
         }
         top
-    };
+    }
+}
+
+/// 개체 바깥 여백과 캡션
+fn object_box(doc: &Document, c: &Control, cm: &CommonObjAttr) -> (i32, i32) {
+    match c {
+        Control::Table(t) => (t.outer_margin_top as i32, t.outer_margin_bottom as i32 + caption_extra(doc, t)),
+        _ => (cm.margin.top as i32, cm.margin.bottom as i32 + object_caption_extra(doc, c)),
+    }
+}
+
+/// 문서 구역을 규칙으로 쌓는다. 반환: (쪽 수, 문단마다 (쪽, 첫 줄 위치)). 줄 배치 없는 문단이 있으면 None
+pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>)> {
+    let pd = &sec.section_def.page_def;
+    let paper_h = if pd.landscape { pd.width } else { pd.height } as i32;
+    let bh = paper_h - (pd.margin_top + pd.margin_bottom + pd.margin_header + pd.margin_footer) as i32;
+    let width = if pd.landscape { pd.height } else { pd.width } as i32;
+    let margin_x = (pd.margin_left + pd.margin_gutter) as i32;
+    let col_w = width - margin_x - pd.margin_right as i32;
+    let margin_top = (pd.margin_top + pd.margin_header) as i32;
+    let fs = &sec.section_def.footnote_shape;
+    // HWPX 파서: aboveLine = separator_margin_top, belowLine = note_spacing, betweenNotes = raw_unknown
+    let note_first = fs.separator_margin_top as i32 + fs.note_spacing as i32;
+    let note_gap = fs.raw_unknown as i32;
+    let mut f = Flow { page: 1, y: 0, note_used: 0, floats: Vec::new(), carried: Vec::new() };
+    let mut after_split = false;
+    let mut out = Vec::with_capacity(sec.paragraphs.len());
     let ps = &sec.paragraphs;
     for (pi, p) in ps.iter().enumerate() {
         let (prev, next) = para_spacing(doc, p);
@@ -434,13 +492,11 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
             return None;
         }
         let page_break = matches!(p.column_type, ColumnBreakType::Page);
+        // 쪽을 넘겨 나뉜 표 바로 다음 문단의 단 나누기는 쓰지 않는다
         let col_break = matches!(p.column_type, ColumnBreakType::Column) && !after_split;
         after_split = false;
-        if pi > 0 && (page_break || col_break || attr & (1 << 19) != 0) && (y > 0 || !floats.is_empty()) {
-            page += 1;
-            y = 0;
-            floats.clear();
-            note_used = 0;
+        if pi > 0 && (page_break || col_break || attr & (1 << 19) != 0) && (f.y > 0 || !f.floats.is_empty()) {
+            f.next_page();
         }
         let n = p.line_segs.len();
         let mut heights = Vec::with_capacity(n);
@@ -451,8 +507,8 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
         // 줄마다 각주 높이
         let mut notes: Vec<Vec<i32>> = vec![Vec::new(); n];
         for (ci, c) in p.controls.iter().enumerate() {
-            if let Control::Footnote(f) = c {
-                notes[lines_of.get(ci).copied().unwrap_or(0).min(n - 1)].push(stack(doc, &f.paragraphs).unwrap_or(0));
+            if let Control::Footnote(fx) = c {
+                notes[lines_of.get(ci).copied().unwrap_or(0).min(n - 1)].push(stack(doc, &fx.paragraphs).unwrap_or(0));
             }
         }
         let cost = |used: i32, lst: &[i32]| -> i32 {
@@ -462,22 +518,22 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
             }
             u
         };
-        let mut ty = below(&floats, y + prev, heights[0]);
+        let mut ty = f.below(f.y + prev, heights[0]);
         let mut fit = 0;
         let mut cur = ty;
         let mut seen: Vec<i32> = Vec::new();
         for i in 0..n {
             if i > 0 {
-                cur = below(&floats, cur, heights[i]);
+                cur = f.below(cur, heights[i]);
             }
             seen.extend(&notes[i]);
-            if cur + heights[i] + cost(note_used, &seen) >= bh {
+            if cur + heights[i] + cost(f.note_used, &seen) >= bh {
                 break;
             }
             fit += 1;
             cur += heights[i] + p.line_segs[i].line_spacing;
         }
-        let at_top = y == 0 && floats.is_empty();
+        let at_top = f.y == 0 && f.floats.is_empty();
         let mut move_all = false;
         if fit < n && !at_top {
             if attr & (1 << 18) != 0 || (attr & (1 << 16) != 0 && (n < 4 || fit <= 1)) || fit == 0 {
@@ -486,7 +542,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
         }
         // 다음 문단과 함께: 이어진 문단들 뒤 첫 줄이 이 쪽에 안 들면 처음부터 넘긴다
         if !move_all && !at_top && attr & (1 << 17) != 0 {
-            let mut c2 = y;
+            let mut c2 = f.y;
             for q in &ps[pi..] {
                 let aq = doc.doc_info.para_shapes.get(q.para_shape_id as usize).map_or(0, |s| s.attr1);
                 let (pq, nq) = para_spacing(doc, q);
@@ -494,7 +550,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                     break;
                 }
                 if aq & (1 << 17) == 0 {
-                    if c2 + pq + line_height(doc, q, 0)? + note_used >= bh {
+                    if c2 + pq + line_height(doc, q, 0)? + f.note_used >= bh {
                         move_all = true;
                     }
                     break;
@@ -507,18 +563,15 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
             }
         }
         if move_all {
-            page += 1;
-            y = 0;
-            floats.clear();
-            note_used = 0;
-            ty = below(&floats, prev, heights[0]);
+            f.next_page();
+            ty = f.below(prev, heights[0]);
         }
         let empty = !has_text(p);
         // 줄을 막는 개체를 줄별로
         let mut tb: Vec<Vec<usize>> = vec![Vec::new(); n];
         for (ci, c) in p.controls.iter().enumerate() {
             let Some(cm) = object_common(c) else { continue };
-            if cm.treat_as_char || !matches!(cm.vert_rel_to, VertRelTo::Para) {
+            if cm.treat_as_char {
                 continue;
             }
             let blocks = match cm.text_wrap {
@@ -530,7 +583,11 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                         _ => (cm.margin.left as i32, cm.margin.right as i32),
                     };
                     let w = cm.width as i32 + ml + mr;
-                    let left = if matches!(cm.horz_align, HorzAlign::Left) { signed(cm.horizontal_offset).max(0) } else { col_w - w };
+                    let is_left = matches!(cm.horz_align, HorzAlign::Left);
+                    let mut left = if is_left { signed(cm.horizontal_offset).max(0) } else { col_w - w };
+                    if is_left && matches!(cm.horz_rel_to, HorzRelTo::Paper) {
+                        left -= margin_x;
+                    }
                     left.max(col_w - left - w) < 1440
                 }
                 _ => false,
@@ -539,66 +596,119 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                 tb[lines_of.get(ci).copied().unwrap_or(0).min(n - 1)].push(ci);
             }
         }
-        out.push((page, ty));
+        out.push((f.page, ty));
+        let has_tac = p.controls.iter().any(|c| object_common(c).is_some_and(|m| m.treat_as_char));
         let mut cur = ty;
         let mut whole_moved = false;
         for i in 0..n {
             let base = if i == 0 { cur - prev } else { cur };
             let mut fragmented = false;
+            let mut own_carried = false;
             for &ci in &tb[i] {
                 let c = &p.controls[ci];
                 let cm = object_common(c)?;
-                let (a, b, tbl) = match c {
-                    Control::Table(t) => (t.outer_margin_top as i32, t.outer_margin_bottom as i32 + caption_extra(doc, t), Some(&**t)),
-                    _ => (cm.margin.top as i32, cm.margin.bottom as i32 + object_caption_extra(doc, c), None),
+                let (a, b) = object_box(doc, c, cm);
+                let off = signed(cm.vertical_offset).max(0);
+                let tbl = if let Control::Table(t) = c { Some(&**t) } else { None };
+                let h = match tbl {
+                    Some(t) => table_height(doc, t)?,
+                    None => cm.height as i32,
                 };
-                let top = below(&floats, base + signed(cm.vertical_offset).max(0), a + b + 1);
-                if let Some(t) = tbl {
-                    let fr = if matches!(t.page_break, TablePageBreak::None) { None } else { split_table(doc, t, bh - 1 - top - a - b, bh - 1 - a - b) };
-                    let h = table_height(doc, t)?;
-                    match fr {
-                        Some(f) if f.len() > 1 => {
-                            page += f.len() as u32 - 1;
-                            floats = vec![(0, a + f[f.len() - 1] + b)];
-                            fragmented = true;
-                            after_split = true;
-                        }
-                        Some(f) => floats.push((top, top + a + f[0] + b)),
-                        None => floats.push((top, top + a + h + b)),
+                // 쪽 기준 개체는 앵커와 무관하게 놓인다
+                if !matches!(cm.vert_rel_to, VertRelTo::Para) {
+                    let is_paper = matches!(cm.vert_rel_to, VertRelTo::Paper);
+                    let mut org = if is_paper { -margin_top } else { 0 };
+                    let area = if is_paper { paper_h } else { bh };
+                    match cm.vert_align {
+                        VertAlign::Bottom => org += area - (a + h + b) - 2 * off,
+                        VertAlign::Center => org += (area - (a + h + b)) / 2 - off,
+                        _ => {}
                     }
-                } else {
-                    floats.push((top, top + a + cm.height as i32 + b));
+                    f.floats.push((org + off, org + off + a + h + b));
+                    continue;
+                }
+                let top = f.below(base + off, a + b + 1);
+                let Some(t) = tbl else {
+                    f.floats.push((top, top + a + h + b));
+                    continue;
+                };
+                let can_split = !matches!(t.page_break, TablePageBreak::None);
+                if !f.carried.is_empty() {
+                    // 앞 개체가 다음 쪽으로 넘어갔으면 이 표도 그 아래부터 놓인다
+                    let ch: i32 = f.carried.iter().map(|x| x.1).sum();
+                    let fr = if can_split { split_table(doc, t, bh - 1 - ch - a - b, bh - 1 - a - b) } else { None };
+                    let (extra, last) = fr.as_ref().map_or((0, h), |x| (x.len() as u32 - 1, x[x.len() - 1]));
+                    f.carried.push((extra, a + last + b));
+                    own_carried = true;
+                    continue;
+                }
+                let fr = if can_split { split_table(doc, t, bh - 1 - top - a - b, bh - 1 - a - b) } else { None };
+                match fr {
+                    None if top + a + h + b >= bh && top > 0 => {
+                        if cm.flow_with_text {
+                            // 나눌 수 없는 표가 안 들어가면 다음 쪽 맨 위로 간다
+                            f.carried.push((0, a + h + b));
+                            own_carried = true;
+                        } else {
+                            // 본문과 함께 움직이지 않는 표는 쪽 안으로 올라온다
+                            let t2 = (bh - (a + h + b)).max(0);
+                            f.floats.push((t2, t2 + a + h + b));
+                        }
+                    }
+                    None => f.floats.push((top, top + a + h + b)),
+                    Some(x) if x.len() == 1 => f.floats.push((top, top + a + x[0] + b)),
+                    Some(x) => {
+                        // 앞서 넘어온 개체가 있으면 그 아래에 놓는다
+                        f.page += x.len() as u32 - 2;
+                        f.next_page();
+                        let st = if x.len() == 2 { f.floats.last().map_or(0, |v| v.1) } else { 0 };
+                        f.floats = vec![(0, st + a + x[x.len() - 1] + b)];
+                        fragmented = true;
+                        after_split = true;
+                    }
+                }
+            }
+            if own_carried && !empty {
+                f.next_page();
+                cur = 0;
+                if i == 0 {
+                    out[pi] = (f.page, 0);
                 }
             }
             if fragmented {
-                cur = if i > 0 { floats[floats.len() - 1].1 } else { 0 };
+                cur = if i > 0 { f.floats.last().map_or(0, |v| v.1) } else { 0 };
                 if i == 0 {
                     // 앵커 줄은 앞쪽에 남았다. 새 쪽 커서는 맨 위이고 다음 줄은 조각 바닥에 비킨다
-                    y = 0;
+                    f.y = 0;
                     whole_moved = n == 1;
                     break;
                 }
             }
-            if !(i == 0 && empty && !tb[0].is_empty()) {
-                cur = below(&floats, cur, heights[i]);
+            // 빈 앵커 줄은 자기 개체에 비키지 않는다. 글자처럼 취급 개체가 든 줄은 빈 줄이 아니다
+            let own_para = tb[0].iter().any(|&ci| {
+                object_common(&p.controls[ci]).is_some_and(|m| matches!(m.vert_rel_to, VertRelTo::Para))
+            }) && !has_tac;
+            if !(i == 0 && empty && own_para) {
+                cur = f.below(cur, heights[i]);
                 if i == 0 {
-                    out[pi] = (page, cur);
+                    out[pi] = (f.page, cur);
                 }
             }
-            if cur + heights[i] + cost(note_used, &notes[i]) >= bh && (i > 0 || cur > 0) {
-                page += 1;
-                floats.clear();
-                note_used = 0;
+            if cur + heights[i] + cost(f.note_used, &notes[i]) >= bh && (i > 0 || cur > 0) {
+                f.next_page();
                 cur = 0;
+                if i == 0 {
+                    out[pi] = (f.page, cur);
+                }
             }
-            note_used = cost(note_used, &notes[i]);
-            y = cur + heights[i] + p.line_segs[i].line_spacing;
-            cur = y;
+            f.note_used = cost(f.note_used, &notes[i]);
+            f.y = cur + heights[i] + p.line_segs[i].line_spacing;
+            cur = f.y;
         }
         if whole_moved {
             continue;
         }
-        y += next;
+        f.y += next;
     }
-    Some((page, out))
+    Some((f.page, out))
 }
