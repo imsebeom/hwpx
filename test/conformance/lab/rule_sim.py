@@ -507,17 +507,15 @@ def main():
         if ids and k not in ids:
             continue
         d = R.Doc(f)
-        if len(d.sections) != 1:
-            st["여러 구역(건너뜀)"] += 1
-            continue
-        sec = d.sections[0]
-        r = simulate(d, sec)
-        if r is None:
+        rs = [simulate(d, sec) for sec in d.sections]
+        if any(r is None for r in rs):
             st["줄 없음(건너뜀)"] += 1
             continue
-        pages, out = r
+        # 구역은 새 쪽에서 시작한다. 문단 번호에 구역을 붙여 함께 센다
+        pages = sum(r[0] for r in rs)
+        out = {(si, pi): v for si, r in enumerate(rs) for pi, v in r[1].items()}
+        truth = {(si, pi): v for si, sec in enumerate(d.sections) for pi, v in stored_pages(sec)[1].items()}
         real = res.get(k, {}).get("pages")
-        _, truth = stored_pages(sec)
         st["문서"] += 1
         if pages == real:
             st["쪽수 같음"] += 1
