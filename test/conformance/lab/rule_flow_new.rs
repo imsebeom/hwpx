@@ -780,6 +780,15 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                     out[pi] = (f.page, cur);
                 }
             }
+            // 글자처럼 취급 표는 그 줄 위에 바깥 위 여백을 더한 자리다
+            for (ci, c) in p.controls.iter().enumerate() {
+                if let Control::Table(t) = c {
+                    if t.common.treat_as_char && lines_of.get(ci).copied().unwrap_or(0) == i {
+                        let cap = if t.caption.as_ref().is_some_and(|k| matches!(k.direction, CaptionDirection::Top)) { caption_extra(doc, t) } else { 0 };
+                        f.tops.push((pi, ci, f.page, cur + t.outer_margin_top as i32 + cap));
+                    }
+                }
+            }
             f.note_used = cost(f.note_used, &notes[i]);
             f.y = cur + heights[i] + p.line_segs[i].line_spacing;
             cur = f.y;
