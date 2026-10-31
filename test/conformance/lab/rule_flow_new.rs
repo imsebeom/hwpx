@@ -164,13 +164,23 @@ fn line_height(doc: &Document, p: &Paragraph, i: usize) -> Option<i32> {
     if doc.doc_info.para_shapes.get(p.para_shape_id as usize).is_some_and(|s| s.attr1 & (1 << 22) != 0) {
         return Some(v[i].text_height);
     }
-    let has_object = control_lines(p).iter().zip(&p.controls).any(|(&l, c)| l == i && object_common(c).is_some_and(|m| m.treat_as_char));
-    let size = line_char_size(doc, p, i);
-    if has_object || size == 0 {
-        Some(v[i].text_height.max(size))
-    } else {
-        Some(size)
+    // 줄 높이 = 글자 크기와 그 줄 글자처럼 취급 개체(높이 + 바깥 여백)의 최대
+    let mut h = line_char_size(doc, p, i);
+    for (&l, c) in control_lines(p).iter().zip(&p.controls) {
+        if l != i {
+            continue;
+        }
+        let Some(m) = object_common(c) else { continue };
+        if !m.treat_as_char {
+            continue;
+        }
+        let obj = match c {
+            Control::Table(t) => table_height(doc, t)? + t.outer_margin_top as i32 + t.outer_margin_bottom as i32 + caption_extra(doc, t),
+            _ => m.height as i32 + m.margin.top as i32 + m.margin.bottom as i32 + object_caption_extra(doc, c),
+        };
+        h = h.max(obj);
     }
+    Some(if h > 0 { h } else { v[i].text_height })
 }
 
 /// 문단을 위에서부터 쌓아 내용 바닥을 낸다. 마지막 줄 뒤 간격은 넣지 않는다. 줄 배치가 없으면 None
