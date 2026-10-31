@@ -1353,7 +1353,7 @@ pub fn fill_rule_rows(doc: &mut Document) {
 pub fn fill_rule_split(doc: &mut Document) {
     for si in 0..doc.sections.len() {
         SPLITS.with(|v| v.borrow_mut().clear());
-        let done = all_lines_saved(&doc.sections[si].paragraphs) && simulate_section(doc, &doc.sections[si]).is_some();
+        let done = simulate_section(doc, &doc.sections[si]).is_some();
         let got = SPLITS.with(|v| std::mem::take(&mut *v.borrow_mut()));
         for p in &mut doc.sections[si].paragraphs {
             p.rule_split.clear();
@@ -1366,23 +1366,10 @@ pub fn fill_rule_split(doc: &mut Document) {
     }
 }
 
-/// 문단과 칸 안 문단의 줄이 모두 파일에 저장된 줄인가.
-/// 임시 경계: 엔진 줄 나누기가 한/글과 같아지기 전까지 엔진이 만든 줄이 섞인 구역의 쪽은 옛 조판이 정한다
-fn all_lines_saved(ps: &[Paragraph]) -> bool {
-    ps.iter().all(|p| {
-        p.line_segs_saved
-            && p.controls.iter().all(|c| match c {
-                Control::Table(t) => t.cells.iter().all(|k| all_lines_saved(&k.paragraphs)),
-                _ => true,
-            })
-    })
-}
-
 /// 옛 조판의 항목을 규칙이 정한 쪽으로 옮긴다. 항목(그리기 정보)은 그대로 쓴다
 pub fn rebucket_pages(doc: &Document, sec: &Section, result: &mut crate::renderer::pagination::PaginationResult) {
     use crate::renderer::pagination::{FootnoteSource, PageItem};
     if result.pages.is_empty()
-        || !all_lines_saved(&sec.paragraphs)
         || !result.endnotes.is_empty()
         || result.pages.iter().any(|p| p.column_contents.len() != 1 || p.column_contents[0].zone_layout.is_some())
     {

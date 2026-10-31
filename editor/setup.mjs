@@ -595,7 +595,6 @@ const RUST_PATCHES = [
     // HWP5 에서 온 HWPX 라도 본문 문단 전체에 줄 배치가 없으면(스킬이 캐시를 지운 저장본) 열 때 줄 배치를 다시 만든다(선택 음영이 첫 줄에만 칠해지던 문제)
     ['hwp5-origin-stripped-document', 'src/document_core/commands/document.rs'],
     // 줄 배치 없는 문단의 글자처럼 취급 수식은 스크립트로 잰 크기가 적힌 높이보다 크면 그 크기로(빌더 수식이 칸에서 잘리던 문제)
-    ['eq-intrinsic-size-document', 'src/document_core/commands/document.rs'],
     // 엔진이 만든 줄의 vpos 로 누적 높이를 되맞추지 않는다(에디터 편집 뒤 쪽이 어긋나던 문제, tests/edit_consistency.mjs)
     ['synth-no-snap-typeset', 'src/renderer/typeset.rs'],
     // 편집으로 구역 본문 줄을 모두 새로 만든 뒤(쪽 설정) 문서 열기처럼 vpos 사슬을 잇는다(문단마다 0 이던 문제, tests/edit_consistency.mjs)
@@ -914,6 +913,15 @@ const RUST_PATCHES = [
     ['rule-saved-diagnostics-ir-field-sweep', 'src/diagnostics/ir_field_sweep.rs'],
     ['rule-saved-parser-hwpx-section', 'src/parser/hwpx/section.rs'],
     ['rule-lead-line-breaking', 'src/renderer/composer/line_breaking.rs'],
+    ['rule-break-text-measurement', 'src/renderer/layout/text_measurement.rs'],
+    ['rule-break-layout', 'src/renderer/layout.rs'],
+    ['rule-break-line-breaking', 'src/renderer/composer/line_breaking.rs'],
+    ['rule-break-composer', 'src/renderer/composer.rs'],
+    ['rule-break-rendering', 'src/document_core/queries/rendering.rs'],
+    ['rule-break-style-resolver', 'src/renderer/style_resolver.rs'],
+    ['rule-break-model-document', 'src/model/document.rs'],
+    ['rule-break-raw-provenance', 'src/model/raw_provenance.rs'],
+    ['rule-break-document', 'src/document_core/commands/document.rs'],
   ].flatMap(([id, file]) => {
     const blocks = fs.readFileSync(path.join(HERE, 'patches', `${id}.rs`), 'utf8').replace(/\r\n/g, '\n')
       .replace(/^\/\/ ==== find ====\n/, '').split('\n// ==== next ====\n').map((b) => b.split('\n// ==== replace ====\n'));
@@ -925,8 +933,9 @@ const RUST_PATCHES = [
 const builtMark = path.join(pkgDir, '.claude-patched');
 const builtIds = fs.existsSync(builtMark) ? fs.readFileSync(builtMark, 'utf8') : '';
 // 규칙 코어는 패치 번호가 없으니 내용 해시로 다시 빌드할지 정한다
-const ruleCoreMark = `rule-core-${createHash('sha256').update(fs.readFileSync(path.join(HERE, 'patches', 'rule_flow_core.rs.txt'))).digest('hex').slice(0, 16)}`;
+const ruleCoreMark = `rule-core-${createHash('sha256').update(fs.readFileSync(path.join(HERE, 'patches', 'rule_flow_core.rs.txt'))).update(fs.readFileSync(path.join(HERE, 'patches', 'rule_break_core.rs.txt'))).digest('hex').slice(0, 16)}`;
 if (hasRust && (RUST_PATCHES.some((p) => !builtIds.includes(p.id)) || !builtIds.includes(ruleCoreMark))) {
+  fs.copyFileSync(path.join(HERE, 'patches', 'rule_break_core.rs.txt'), path.join(RHWP, 'src/renderer/composer/rule_break.rs'));
   fs.copyFileSync(path.join(HERE, 'patches', 'rule_flow_core.rs.txt'), path.join(RHWP, 'src/renderer/rule_flow.rs'));   // 규칙 코어
   for (const p of RUST_PATCHES) {
     const f = path.join(RHWP, p.file);
