@@ -14,7 +14,7 @@ if let Some(r) = &table.rule_rows {
         let inline_table_flow_y_shift = if inline_x_override.is_some() {
 // ==== replace ====
         let table_y = match table.rule_top {
-            Some((pg, y)) if depth == 0 && !table.common.treat_as_char && pg == self.rule_page.get() => {
+            Some((pg, y)) if depth == 0 && pg == self.rule_page.get() => {
                 col_area.y + hwpunit_to_px(y, self.dpi)
             }
             _ => table_y,
