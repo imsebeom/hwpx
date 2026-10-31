@@ -12,6 +12,7 @@
  *
  * rhwp 버전을 올릴 때는 RHWP_VERSION 만 바꾸고 --clean 으로 다시 돌린다.
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -914,7 +915,9 @@ const RUST_PATCHES = [
 ];
 const builtMark = path.join(pkgDir, '.claude-patched');
 const builtIds = fs.existsSync(builtMark) ? fs.readFileSync(builtMark, 'utf8') : '';
-if (hasRust && RUST_PATCHES.some((p) => !builtIds.includes(p.id))) {
+// 규칙 코어는 패치 번호가 없으니 내용 해시로 다시 빌드할지 정한다
+const ruleCoreMark = `rule-core-${createHash('sha256').update(fs.readFileSync(path.join(HERE, 'patches', 'rule_flow_core.rs.txt'))).digest('hex').slice(0, 16)}`;
+if (hasRust && (RUST_PATCHES.some((p) => !builtIds.includes(p.id)) || !builtIds.includes(ruleCoreMark))) {
   fs.copyFileSync(path.join(HERE, 'patches', 'rule_flow_core.rs.txt'), path.join(RHWP, 'src/renderer/rule_flow.rs'));   // 규칙 코어
   for (const p of RUST_PATCHES) {
     const f = path.join(RHWP, p.file);
@@ -937,7 +940,7 @@ if (hasRust && RUST_PATCHES.some((p) => !builtIds.includes(p.id))) {
   const env = { ...process.env, PATH: `${cargoBin}${path.delimiter}${process.env.PATH}` };
   guardTargetSize(env);
   exec(path.join(cargoBin, 'wasm-pack'),['build', '--target', 'web', '--release', '--locked', '--out-dir', 'pkg'], { cwd: RHWP, env });
-  fs.writeFileSync(builtMark, `rhwp ${RHWP_VERSION} + ${RUST_PATCHES.map((p) => p.id).join(', ')}\n`);
+  fs.writeFileSync(builtMark, `rhwp ${RHWP_VERSION} + ${ruleCoreMark} + ${RUST_PATCHES.map((p) => p.id).join(', ')}\n`);
 } else if (!hasRust && !fs.existsSync(path.join(pkgDir, 'rhwp_bg.wasm'))) {
   fs.mkdirSync(pkgDir, { recursive: true });
   sh(`npm pack @rhwp/core@${RHWP_VERSION} --silent`, BUILD);
