@@ -888,6 +888,17 @@ const RUST_PATCHES = [
     ['float-tail-spacing-table-partial', 'src/renderer/layout/table_partial.rs'],
     ['float-tail-spacing-table-layout', 'src/renderer/layout/table_layout.rs'],
     ['neg-offset-om-table-partial', 'src/renderer/layout/table_partial.rs'],
+    ['rule-flow-renderer-mod', 'src/renderer/mod.rs'],
+    ['rule-flow-model-table', 'src/model/table.rs'],
+    ['rule-flow-model-paragraph', 'src/model/paragraph.rs'],
+    ['rule-flow-diagnostics-ir-field-sweep', 'src/diagnostics/ir_field_sweep.rs'],
+    ['rule-flow-document-core-commands-object-ops-table', 'src/document_core/commands/object_ops/table.rs'],
+    ['rule-flow-document-core-html-table-import', 'src/document_core/html_table_import.rs'],
+    ['rule-flow-scaffold-builder', 'src/scaffold/builder.rs'],
+    ['rule-flow-document-core-queries-rendering', 'src/document_core/queries/rendering.rs'],
+    ['rule-flow-renderer-layout', 'src/renderer/layout.rs'],
+    ['rule-flow-renderer-layout-table-layout', 'src/renderer/layout/table_layout.rs'],
+    ['rule-flow-renderer-height-measurer', 'src/renderer/height_measurer.rs'],
   ].flatMap(([id, file]) => {
     const blocks = fs.readFileSync(path.join(HERE, 'patches', `${id}.rs`), 'utf8').replace(/\r\n/g, '\n')
       .replace(/^\/\/ ==== find ====\n/, '').split('\n// ==== next ====\n').map((b) => b.split('\n// ==== replace ====\n'));
@@ -899,6 +910,7 @@ const RUST_PATCHES = [
 const builtMark = path.join(pkgDir, '.claude-patched');
 const builtIds = fs.existsSync(builtMark) ? fs.readFileSync(builtMark, 'utf8') : '';
 if (hasRust && RUST_PATCHES.some((p) => !builtIds.includes(p.id))) {
+  fs.copyFileSync(path.join(HERE, 'patches', 'rule_flow_core.rs.txt'), path.join(RHWP, 'src/renderer/rule_flow.rs'));   // 규칙 코어
   for (const p of RUST_PATCHES) {
     const f = path.join(RHWP, p.file);
     let src = fs.readFileSync(f, 'utf8');
