@@ -477,8 +477,9 @@ struct Flow {
     y: i32,
     note_used: i32,
     floats: Vec<(i32, i32)>,
-    /// 다음 쪽 맨 위에 놓일 개체: (조각 수 - 1, 바닥)
-    carried: Vec<(u32, i32)>,
+    /// 다음 쪽 맨 위에 놓일 개체: (조각 수 - 1, 바닥, 표 위치 기록(문단, 컨트롤, 바깥 위 + 캡션))
+    carried: Vec<(u32, i32, Option<(usize, usize, i32)>)>,
+    tops: Vec<RuleTop>,
 }
 
 impl Flow {
@@ -487,13 +488,16 @@ impl Flow {
         self.floats.clear();
         self.note_used = 0;
         self.y = 0;
-        for (extra, bot) in std::mem::take(&mut self.carried) {
+        for (extra, bot, rec) in std::mem::take(&mut self.carried) {
             self.page += extra;
             if extra > 0 {
                 self.floats.clear();
             }
             let top = self.floats.last().map_or(0, |f| f.1);
             self.floats.push((top, top + bot));
+            if let (0, Some((pi, ci, inset))) = (extra, rec) {
+                self.tops.push((pi, ci, self.page, top + inset));
+            }
         }
     }
 
@@ -530,10 +534,9 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
     // HWPX 파서: aboveLine = separator_margin_top, belowLine = note_spacing, betweenNotes = raw_unknown
     let note_first = fs.separator_margin_top as i32 + fs.note_spacing as i32;
     let note_gap = fs.raw_unknown as i32;
-    let mut f = Flow { page: 1, y: 0, note_used: 0, floats: Vec::new(), carried: Vec::new() };
+    let mut f = Flow { page: 1, y: 0, note_used: 0, floats: Vec::new(), carried: Vec::new(), tops: Vec::new() };
     let mut after_split = false;
     let mut out = Vec::with_capacity(sec.paragraphs.len());
-    let mut tops: Vec<RuleTop> = Vec::new();
     let ps = &sec.paragraphs;
     for (pi, p) in ps.iter().enumerate() {
         let (prev, next) = para_spacing(doc, p);
@@ -678,7 +681,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                     }
                     f.floats.push((org + off, org + off + a + h + b));
                     if tbl.is_some() {
-                        tops.push((pi, ci, f.page, org + off + a + top_cap));
+                        f.tops.push((pi, ci, f.page, org + off + a + top_cap));
                     }
                     continue;
                 }
@@ -688,12 +691,19 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                     continue;
                 };
                 let can_split = !matches!(t.page_break, TablePageBreak::None);
+                // 함께 앵커된 뒤 표도 쪼개지 않고 다음 쪽으로 간다
+                let tables_here = tb[i].iter().filter(|&&k| matches!(p.controls[k], Control::Table(_))).count();
+                if f.carried.is_empty() && tables_here >= 2 && tb[i][0] != ci && top + a + h + b >= bh {
+                    f.carried.push((0, a + h + b, Some((pi, ci, a + top_cap))));
+                    own_carried = true;
+                    continue;
+                }
                 if !f.carried.is_empty() {
                     // 앞 개체가 다음 쪽으로 넘어갔으면 이 표도 그 아래부터 놓인다
                     let ch: i32 = f.carried.iter().map(|x| x.1).sum();
                     let fr = if can_split { split_table(doc, t, bh - 1 - ch - a - b, bh - 1 - a - b) } else { None };
                     let (extra, last) = fr.as_ref().map_or((0, h), |x| (x.len() as u32 - 1, x[x.len() - 1]));
-                    f.carried.push((extra, a + last + b));
+                    f.carried.push((extra, a + last + b, Some((pi, ci, a + top_cap))));
                     own_carried = true;
                     continue;
                 }
@@ -702,26 +712,26 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                     None if top + a + h + b >= bh && top > 0 => {
                         if cm.flow_with_text {
                             // 나눌 수 없는 표가 안 들어가면 다음 쪽 맨 위로 간다
-                            f.carried.push((0, a + h + b));
+                            f.carried.push((0, a + h + b, Some((pi, ci, a + top_cap))));
                             own_carried = true;
                         } else {
                             // 본문과 함께 움직이지 않는 표는 쪽 안으로 올라온다
                             let t2 = (bh - (a + h + b)).max(0);
                             f.floats.push((t2, t2 + a + h + b));
-                            tops.push((pi, ci, f.page, t2 + a + top_cap));
+                            f.tops.push((pi, ci, f.page, t2 + a + top_cap));
                         }
                     }
                     None => {
                         f.floats.push((top, top + a + h + b));
-                        tops.push((pi, ci, f.page, top + a + top_cap));
+                        f.tops.push((pi, ci, f.page, top + a + top_cap));
                     }
                     Some(x) if x.len() == 1 => {
                         f.floats.push((top, top + a + x[0] + b));
-                        tops.push((pi, ci, f.page, top + a + top_cap));
+                        f.tops.push((pi, ci, f.page, top + a + top_cap));
                     }
                     Some(x) => {
                         if x[0] > 0 {
-                            tops.push((pi, ci, f.page, top + a + top_cap));
+                            f.tops.push((pi, ci, f.page, top + a + top_cap));
                             if let Some((_, d)) = split_table_frags(doc, t, bh - 1 - top - a - b, bh - 1 - a - b) {
                                 SPLITS.with(|v| v.borrow_mut().push((pi, ci, f.page - 1, a, b, x[x.len() - 1], d)));
                             }
@@ -753,7 +763,8 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                 }
             }
             // 빈 앵커 줄은 자기 개체에 비키지 않는다. 글자처럼 취급 개체가 든 줄은 빈 줄이 아니다
-            let own_para = tb[0].iter().any(|&ci| {
+            // 위아래 표가 둘 이상 앵커된 줄도 첫 표 아래로 밀린다
+            let own_para = tb[0].len() < 2 && tb[0].iter().any(|&ci| {
                 object_common(&p.controls[ci]).is_some_and(|m| matches!(m.vert_rel_to, VertRelTo::Para))
             }) && !has_tac;
             if !(i == 0 && empty && own_para) {
@@ -778,6 +789,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
         }
         f.y += next;
     }
+    let tops = std::mem::take(&mut f.tops);
     Some((f.page, out, tops))
 }
 

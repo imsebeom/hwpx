@@ -405,6 +405,11 @@ def simulate(doc, sec):
                     floats.append((org + off, org + off + a + h + b))
                     continue
                 top = below(base + off, a + b + 1)
+                if o.tag == HP + "tbl" and not carried and sum(x.tag == HP + "tbl" for x in tb[i]) >= 2 and o is not tb[i][0] and top + a + (R.obj_height(doc, o) or 0) + b >= bh:
+                    # 함께 앵커된 뒤 표도 쪼개지 않고 다음 쪽으로 간다
+                    carried.append((0, a + R.obj_height(doc, o) + b))
+                    own_carried = True
+                    continue
                 if o.tag == HP + "tbl" and carried:
                     # 앞 개체가 다음 쪽으로 넘어갔으면 이 표도 그 아래부터 놓인다
                     ch = sum(x[1] for x in carried)
@@ -455,7 +460,8 @@ def simulate(doc, sec):
                     y = 0
                     break
             # 빈 앵커 줄은 자기 개체에 비키지 않는다. 글자처럼 취급 개체가 든 줄은 빈 줄이 아니다
-            own_para = any(o.find(HP + "pos").get("vertRelTo") == "PARA" for o in tb.get(0, [])) and not any(
+            # 위아래 표가 둘 이상 앵커된 줄도 첫 표 아래로 밀린다
+            own_para = len(tb.get(0, [])) < 2 and any(o.find(HP + "pos").get("vertRelTo") == "PARA" for o in tb.get(0, [])) and not any(
                 o.find(HP + "pos").get("treatAsChar") == "1" for o in R.objects(p)
             )
             if not (i == 0 and empty and own_para):
