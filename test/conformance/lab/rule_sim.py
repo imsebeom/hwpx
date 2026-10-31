@@ -156,6 +156,31 @@ def split(doc, t, first_room, page_room):
     return frags
 
 
+def object_lines(p):
+    """문단의 개체마다 그 개체가 든 줄 번호. 글자 1칸, 컨트롤과 개체 8칸으로 세어 줄 시작과 비교한다"""
+    starts = [int(x.get("textpos")) for x in R.lines(p)]
+    pos = 0
+    out = {}
+    for r in p.findall(HP + "run"):
+        for e in r:
+            tag = e.tag.split("}")[1]
+            if tag == "t":
+                pos += len(e.text or "")
+                for c in e:
+                    pos += 8 if c.tag.endswith("Mark") else 1
+                    pos += len(c.tail or "")
+            elif e.find(HP + "pos") is not None:
+                line = 0
+                for i, st in enumerate(starts):
+                    if st <= pos:
+                        line = i
+                out[id(e)] = line
+                pos += 8
+            else:
+                pos += 8
+    return out
+
+
 def simulate(doc, sec):
     """문서를 쌓아 문단 첫 줄마다 (쪽, 위치) 를 낸다. 순서: 앞 개체에 비키기 → 쪽 끝 판정 → 자기 개체 놓기"""
     bh = R.body_height(sec)
@@ -214,48 +239,55 @@ def simulate(doc, sec):
             floats = []
             ty = below(prev, heights[0])
         empty = not R.has_text(p)
-        anchor = ty - prev
-        tb = []
+        lines_of = object_lines(p)
+        tb = {}
         for o in R.objects(p):
             P = o.find(HP + "pos")
             if P.get("treatAsChar") == "0" and o.get("textWrap", "") == "TOP_AND_BOTTOM" and P.get("vertRelTo") == "PARA":
-                tb.append(o)
-        pushed_page = 0
-        last_bottom = None
-        for o in tb:
-            P = o.find(HP + "pos")
-            a, b = R.outer(o)
-            off = max(R.sgn(P.get("vertOffset")), 0)
-            top = below(anchor + off, a + b + 1)
-            if o.tag == HP + "tbl":
-                fr = split(doc, o, bh - 1 - top - a - b, bh - 1 - a - b) if o.get("pageBreak") != "NONE" else None
-                h = R.obj_height(doc, o)
-                if h is None:
-                    return None
-                if fr is None or len(fr) == 1:
-                    last = h if fr is None else fr[0]
-                    floats.append((top, top + a + last + b))
-                else:
-                    pushed_page += len(fr) - 1
-                    last_bottom = a + fr[-1] + b
-            else:
-                floats.append((top, top + a + int(o.find(HP + "sz").get("height")) + b))
+                tb.setdefault(lines_of.get(id(o), 0), []).append(o)
         out[pi] = (page, ty, False)
-        if pushed_page:
-            page += pushed_page
-            floats = [(0, last_bottom)]
-            y = last_bottom
-            continue
         cur = ty
+        pushed = False
         for i in range(n):
-            if i:
+            base = cur - prev if i == 0 else cur
+            fragmented = False
+            for o in tb.get(i, []):
+                P = o.find(HP + "pos")
+                a, b = R.outer(o)
+                off = max(R.sgn(P.get("vertOffset")), 0)
+                top = below(base + off, a + b + 1)
+                if o.tag == HP + "tbl":
+                    fr = split(doc, o, bh - 1 - top - a - b, bh - 1 - a - b) if o.get("pageBreak") != "NONE" else None
+                    h = R.obj_height(doc, o)
+                    if h is None:
+                        return None
+                    if fr is None or len(fr) == 1:
+                        floats.append((top, top + a + (h if fr is None else fr[0]) + b))
+                    else:
+                        page += len(fr) - 1
+                        floats = [(0, a + fr[-1] + b)]
+                        fragmented = True
+                else:
+                    floats.append((top, top + a + int(o.find(HP + "sz").get("height")) + b))
+            # 앵커 줄만 있는 빈 문단의 첫 줄은 자기 개체에 비키지 않고 제자리에 남는다
+            if fragmented:
+                cur = floats[-1][1] if i else 0
+                pushed = True
+                if i == 0:
+                    y = floats[-1][1]
+                    break
+            if not (i == 0 and empty and tb.get(0)):
                 cur = below(cur, heights[i])
+                if i == 0:
+                    out[pi] = (page, cur, False)
             if not fits(cur, heights[i]) and (i > 0 or cur > 0):
                 page += 1
                 floats = []
                 cur = 0
             y = cur + heights[i] + spacing[i]
             cur = y
+        if pushed and n == 1 and tb.get(0):
+            continue
         y += nxt
     return page, out
 
