@@ -422,6 +422,9 @@ fn object_caption_extra(doc: &Document, c: &Control) -> i32 {
     stack(doc, &c.paragraphs).unwrap_or(0) + c.spacing as i32
 }
 
+/// 표 위치: (문단, 컨트롤, 쪽, 위치)
+pub type RuleTop = (usize, usize, u32, i32);
+
 /// 쌓는 중의 쪽 상태
 struct Flow {
     page: u32,
@@ -469,7 +472,7 @@ fn object_box(doc: &Document, c: &Control, cm: &CommonObjAttr) -> (i32, i32) {
 }
 
 /// 문서 구역을 규칙으로 쌓는다. 반환: (쪽 수, 문단마다 (쪽, 첫 줄 위치)). 줄 배치 없는 문단이 있으면 None
-pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>)> {
+pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>, Vec<RuleTop>)> {
     let pd = &sec.section_def.page_def;
     let paper_h = if pd.landscape { pd.width } else { pd.height } as i32;
     let bh = paper_h - (pd.margin_top + pd.margin_bottom + pd.margin_header + pd.margin_footer) as i32;
@@ -484,6 +487,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
     let mut f = Flow { page: 1, y: 0, note_used: 0, floats: Vec::new(), carried: Vec::new() };
     let mut after_split = false;
     let mut out = Vec::with_capacity(sec.paragraphs.len());
+    let mut tops: Vec<RuleTop> = Vec::new();
     let ps = &sec.paragraphs;
     for (pi, p) in ps.iter().enumerate() {
         let (prev, next) = para_spacing(doc, p);
@@ -625,6 +629,9 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                         _ => {}
                     }
                     f.floats.push((org + off, org + off + a + h + b));
+                    if tbl.is_some() {
+                        tops.push((pi, ci, f.page, org + off + a));
+                    }
                     continue;
                 }
                 let top = f.below(base + off, a + b + 1);
@@ -653,11 +660,21 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                             // 본문과 함께 움직이지 않는 표는 쪽 안으로 올라온다
                             let t2 = (bh - (a + h + b)).max(0);
                             f.floats.push((t2, t2 + a + h + b));
+                            tops.push((pi, ci, f.page, t2 + a));
                         }
                     }
-                    None => f.floats.push((top, top + a + h + b)),
-                    Some(x) if x.len() == 1 => f.floats.push((top, top + a + x[0] + b)),
+                    None => {
+                        f.floats.push((top, top + a + h + b));
+                        tops.push((pi, ci, f.page, top + a));
+                    }
+                    Some(x) if x.len() == 1 => {
+                        f.floats.push((top, top + a + x[0] + b));
+                        tops.push((pi, ci, f.page, top + a));
+                    }
                     Some(x) => {
+                        if x[0] > 0 {
+                            tops.push((pi, ci, f.page, top + a));
+                        }
                         // 앞서 넘어온 개체가 있으면 그 아래에 놓는다
                         f.page += x.len() as u32 - 2;
                         f.next_page();
@@ -710,5 +727,67 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
         }
         f.y += next;
     }
-    Some((f.page, out))
+    Some((f.page, out, tops))
+}
+
+/// 행마다 높이(칸 간격 제외). 위에서부터 확정한다
+pub fn row_heights(doc: &Document, t: &Table) -> Option<Vec<i32>> {
+    let rows = t.row_count as usize;
+    let cs = t.cell_spacing as i32;
+    let u = if t.raw_table_record_attr & 0x08 != 0 { 1 } else { 100 };
+    let mut ends: Vec<Vec<(usize, i32)>> = vec![Vec::new(); rows];
+    for c in &t.cells {
+        let r0 = c.row as usize;
+        let r1 = (r0 + c.row_span.max(1) as usize - 1).min(rows.saturating_sub(1));
+        let pad = cell_padding(t, c);
+        let content = stack(doc, &c.paragraphs)?;
+        ends[r1].push((r0, (c.height as i32).max(u.max(pad)).max(pad + content)));
+    }
+    let mut tops = vec![cs; rows + 1];
+    for r in 0..rows {
+        let mut nxt = tops[r] + u;
+        for &(r0, need) in &ends[r] {
+            nxt = nxt.max(tops[r0] + need + cs);
+        }
+        tops[r + 1] = nxt;
+    }
+    Some((0..rows).map(|r| tops[r + 1] - tops[r] - cs).collect())
+}
+
+fn collect_rows(doc: &Document, ps: &[Paragraph], out: &mut Vec<Option<Vec<i32>>>) {
+    for p in ps {
+        for c in &p.controls {
+            if let Control::Table(t) = c {
+                out.push(row_heights(doc, t));
+                for cell in &t.cells {
+                    collect_rows(doc, &cell.paragraphs, out);
+                }
+            }
+        }
+    }
+}
+
+fn assign_rows(ps: &mut [Paragraph], it: &mut std::vec::IntoIter<Option<Vec<i32>>>) {
+    for p in ps {
+        for c in &mut p.controls {
+            if let Control::Table(t) = c {
+                t.rule_rows = it.next().flatten();
+                for cell in &mut t.cells {
+                    assign_rows(&mut cell.paragraphs, it);
+                }
+            }
+        }
+    }
+}
+
+/// 본문 표(칸 안 표 포함)에 규칙 행 높이를 적어 둔다
+pub fn fill_rule_rows(doc: &mut Document) {
+    let mut vals = Vec::new();
+    for sec in &doc.sections {
+        collect_rows(doc, &sec.paragraphs, &mut vals);
+    }
+    let mut it = vals.into_iter();
+    for sec in &mut doc.sections {
+        assign_rows(&mut sec.paragraphs, &mut it);
+    }
 }
