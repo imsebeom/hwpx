@@ -185,10 +185,10 @@ def split(doc, t, first_room, page_room):
 
 
 def object_lines(p):
-    """문단의 개체마다 그 개체가 든 줄 번호. 글자 1칸, 컨트롤과 개체 8칸으로 세어 줄 시작과 비교한다"""
+    """개체 순서대로 그 개체가 든 줄 번호. 글자 1칸, 컨트롤과 개체 8칸으로 세어 줄 시작과 비교한다"""
     starts = [int(x.get("textpos")) for x in R.lines(p)]
     pos = 0
-    out = {}
+    out = []
     for r in p.findall(HP + "run"):
         for e in r:
             tag = e.tag.split("}")[1]
@@ -202,7 +202,7 @@ def object_lines(p):
                 for i, st in enumerate(starts):
                     if st <= pos:
                         line = i
-                out[id(e)] = line
+                out.append(line)
                 pos += 8
             else:
                 pos += 8
@@ -252,7 +252,7 @@ def simulate(doc, sec):
     after_split = False
     pp = next(sec.iter(HP + "pagePr"))
     mg = pp.find(HP + "margin")
-    col_w = int(pp.get("width")) - int(mg.get("left")) - int(mg.get("right")) - int(mg.get("gutter", 0))
+    col_w = int(pp.get("height" if pp.get("landscape") == "NARROWLY" else "width")) - int(mg.get("left")) - int(mg.get("right")) - int(mg.get("gutter", 0))
 
     def below(top, h):
         for fa, fb in sorted(floats):
@@ -345,7 +345,7 @@ def simulate(doc, sec):
         empty = not R.has_text(p)
         lines_of = object_lines(p)
         tb = {}
-        for o in R.objects(p):
+        for oi, o in enumerate(R.objects(p)):
             P = o.find(HP + "pos")
             if P.get("treatAsChar") != "0" or P.get("vertRelTo") != "PARA":
                 continue
@@ -359,7 +359,7 @@ def simulate(doc, sec):
                 if max(left, col_w - left - w) < 1440:
                     wrap = "TOP_AND_BOTTOM"
             if wrap == "TOP_AND_BOTTOM":
-                tb.setdefault(lines_of.get(id(o), 0), []).append(o)
+                tb.setdefault(lines_of[oi], []).append(o)
         out[pi] = (page, ty, False)
         cur = ty
         pushed = False
