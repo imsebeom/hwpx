@@ -250,6 +250,9 @@ def simulate(doc, sec):
     ps = sec.findall(HP + "p")
     note_used = 0
     after_split = False
+    pp = next(sec.iter(HP + "pagePr"))
+    mg = pp.find(HP + "margin")
+    col_w = int(pp.get("width")) - int(mg.get("left")) - int(mg.get("right")) - int(mg.get("gutter", 0))
 
     def below(top, h):
         for fa, fb in sorted(floats):
@@ -344,7 +347,18 @@ def simulate(doc, sec):
         tb = {}
         for o in R.objects(p):
             P = o.find(HP + "pos")
-            if P.get("treatAsChar") == "0" and o.get("textWrap", "") == "TOP_AND_BOTTOM" and P.get("vertRelTo") == "PARA":
+            if P.get("treatAsChar") != "0" or P.get("vertRelTo") != "PARA":
+                continue
+            wrap = o.get("textWrap", "")
+            # 어울림 개체는 양옆 빈 폭이 모두 최소 구간 폭보다 좁으면 줄을 막는다
+            if wrap == "SQUARE":
+                om = o.find(HP + "outMargin")
+                w = int(o.find(HP + "sz").get("width"))
+                w += (int(om.get("left")) + int(om.get("right"))) if om is not None else 0
+                left = max(R.sgn(P.get("horzOffset")), 0) if P.get("horzAlign") == "LEFT" else col_w - w
+                if max(left, col_w - left - w) < 1440:
+                    wrap = "TOP_AND_BOTTOM"
+            if wrap == "TOP_AND_BOTTOM":
                 tb.setdefault(lines_of.get(id(o), 0), []).append(o)
         out[pi] = (page, ty, False)
         cur = ty
