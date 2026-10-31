@@ -50,11 +50,11 @@ pub(crate) fn claude_font_advance_em(ch: char, style: &TextStyle) -> Option<(i64
             ),
             (
                 "// [claude-hwpx rule-lead] 맨 앞 개체 줄\n    let preserved = reflow_line_segs_inner(",
-                """    if styles.rule_lines
+                """    let (rule_w, rule_s) = if paragraph_box.width_hwp() < 1440 { (1440, 0) } else { (paragraph_box.width_hwp(), paragraph_box.effective().start) };
+    if styles.rule_lines
         && preserve_prefix_for_edit.is_none()
         && !split_stale_cell_reflow
-        && paragraph_box.is_usable()
-        && rule_break::rule_reflow(para, paragraph_box.width_hwp(), paragraph_box.effective().start, styles)
+        && rule_break::rule_reflow(para, rule_w, rule_s, styles)
     {
         claude_set_line_head_flags(para, styles);
         return false;
