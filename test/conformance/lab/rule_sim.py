@@ -249,6 +249,7 @@ def simulate(doc, sec):
     out = {}
     ps = sec.findall(HP + "p")
     note_used = 0
+    after_split = False
 
     def below(top, h):
         for fa, fb in sorted(floats):
@@ -277,7 +278,10 @@ def simulate(doc, sec):
         segs = R.lines(p)
         if not segs:
             return None
-        if pi and (p.get("pageBreak") == "1" or p.get("columnBreak") == "1" or brk.get("pageBreakBefore") == "1") and (y > 0 or floats):
+        # 쪽을 넘겨 나뉜 표 바로 다음 문단의 단 나누기는 쓰지 않는다
+        col_break = p.get("columnBreak") == "1" and not after_split
+        after_split = False
+        if pi and (p.get("pageBreak") == "1" or col_break or brk.get("pageBreakBefore") == "1") and (y > 0 or floats):
             page += 1
             y = 0
             floats = []
@@ -308,6 +312,26 @@ def simulate(doc, sec):
                 move_all = True
             if fit == 0:
                 move_all = True
+        # 다음 문단과 함께: 이어진 문단들 뒤 첫 줄이 이 쪽에 안 들면 묶음 처음부터 넘긴다
+        if not move_all and not at_top and brk.get("keepWithNext") == "1":
+            cur2 = y
+            j = pi
+            while j < len(ps):
+                q = ps[j]
+                bq = doc.brk.get(q.get("paraPrIDRef"), {})
+                pq, nq = doc.para.get(q.get("paraPrIDRef"), (0, 0))
+                sq = R.lines(q)
+                if not sq:
+                    break
+                if bq.get("keepWithNext") != "1":
+                    if not fits(cur2 + pq, R.line_height(doc, q, 0)):
+                        move_all = True
+                    break
+                cur2 += pq
+                for k, x in enumerate(sq):
+                    cur2 += R.line_height(doc, q, k) + int(x.get("spacing"))
+                cur2 += nq
+                j += 1
         if move_all:
             # 앞 문단이 다음 문단과 함께면 이어진 묶음까지 함께 넘어가지만, 시제품은 줄 위치만 본다
             page += 1
@@ -344,6 +368,7 @@ def simulate(doc, sec):
                         page += len(fr) - 1
                         floats = [(0, a + fr[-1] + b)]
                         fragmented = True
+                        after_split = True
                 else:
                     floats.append((top, top + a + int(o.find(HP + "sz").get("height")) + b))
             # 앵커 줄만 있는 빈 문단의 첫 줄은 자기 개체에 비키지 않고 제자리에 남는다
