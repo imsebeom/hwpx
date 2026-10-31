@@ -134,7 +134,7 @@ fn cell_padding(t: &Table, c: &Cell) -> i32 {
 pub fn table_height(doc: &Document, t: &Table) -> Option<i32> {
     let rows = t.row_count as usize;
     let cs = t.cell_spacing as i32;
-    let u = if t.attr & 0x08 != 0 { 1 } else { 100 };
+    let u = if t.raw_table_record_attr & 0x08 != 0 { 1 } else { 100 };
     let mut ends: Vec<Vec<(usize, i32)>> = vec![Vec::new(); rows];
     for c in &t.cells {
         let r0 = c.row as usize;
