@@ -316,6 +316,8 @@ struct FlowCell {
     li: usize,
     /// 앞 조각들이 이 칸에 쓴 높이
     used: i32,
+    /// 칸 내용 바닥(개체, 캡션 포함)
+    whole: i32,
 }
 
 impl FlowCell {
@@ -400,7 +402,9 @@ impl FlowCell {
         }
         self.pi = pi;
         self.li = 0;
-        (FlowEnd::Done, self.pad + used - last_sp)
+        // 처음부터 끝까지 다 놓았으면 내용은 칸 내용 바닥이다
+        let body = used - last_sp;
+        (FlowEnd::Done, self.pad + if start == (0, 0) { body.max(self.whole) } else { body })
     }
 }
 
@@ -432,6 +436,7 @@ fn load_flow_cells(doc: &Document, t: &Table, u: i32) -> Option<Vec<FlowCell>> {
     let mut out = Vec::with_capacity(t.cells.len());
     for c in &t.cells {
         let pad = cell_padding(t, c);
+        let whole = stack(doc, &c.paragraphs)?;
         let mut paras = Vec::with_capacity(c.paragraphs.len());
         let mut ok = true;
         for p in &c.paragraphs {
@@ -446,7 +451,7 @@ fn load_flow_cells(doc: &Document, t: &Table, u: i32) -> Option<Vec<FlowCell>> {
         }
         if !ok {
             // 줄로 못 자르는 칸은 내용 전체를 한 단위로 본다
-            paras = vec![(vec![(stack(doc, &c.paragraphs)?, 0, 0)], 0)];
+            paras = vec![(vec![(whole, 0, 0)], 0)];
         }
         out.push(FlowCell {
             row: c.row as usize,
@@ -460,6 +465,7 @@ fn load_flow_cells(doc: &Document, t: &Table, u: i32) -> Option<Vec<FlowCell>> {
             pi: 0,
             li: 0,
             used: 0,
+            whole,
         });
     }
     out.sort_by_key(|c| (c.row, c.col));
