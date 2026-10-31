@@ -89,6 +89,12 @@ def split(doc, t, first_room, page_room):
             block_end[r] = max(
                 block_end[r], block_end[r + 1] if block_end[r] > r + 1 else 0
             )
+    # 병합 묶음의 시작 행
+    block_start = list(range(rows))
+    for r0, cl in cells.items():
+        for c in cl:
+            for r in range(r0 + 1, min(r0 + c["rs"], rows)):
+                block_start[r] = min(block_start[r], block_start[r0])
     frags = []
     r = 0
     used_in_row = 0  # 나뉜 행에서 앞 조각이 쓴 높이
@@ -103,23 +109,39 @@ def split(doc, t, first_room, page_room):
         start = r
         cut = False
         while r < rows:
-            row_h = tops[r + 1] - tops[r] - used_in_row
+            if used_in_row:
+                # 이어지는 행: 남은 칸 줄과 남은 선언 높이로 다시 잰다
+                row_h = u
+                for c in cells.get(r, []):
+                    if c["rs"] != 1:
+                        continue
+                    ls = c["lines"] or []
+                    body = sum(pv + h + sp for h, sp, pv in ls) - (ls[-1][1] if ls else 0)
+                    row_h = max(row_h, c["pad"] + body, c["decl"], c["pad"])
+                row_h += cs
+            else:
+                row_h = tops[r + 1] - tops[r]
             limit = room - y - cs - u
             if row_h - cs <= limit:
                 y += row_h
                 r += 1
                 used_in_row = 0
                 continue
-            if brk == "TABLE" or block_end[r] > r + 1 or not cells.get(r):
+            if brk == "TABLE":
+                # TABLE 은 병합 묶음 시작까지 되돌려 넘긴다
+                while r > start and block_start[r] < r:
+                    y -= tops[r] - tops[r - 1]
+                    r -= 1
                 break
-            all_lines = all(c["lines"] is not None for c in cells[r])
-            if not all_lines:
+            # 걸친 칸은 다음 조각으로 이어지므로 이 행에서 자를 칸은 한 행 칸뿐이다
+            own = [c for c in cells.get(r, []) if c["rs"] == 1]
+            if not own or any(c["lines"] is None for c in own):
                 break
             placed = 0
             any_line = False
-            decl_max = max(c["decl"] for c in cells[r])
+            decl_max = max(c["decl"] for c in own)
             forced = r == start and not first
-            for c in cells[r]:
+            for c in own:
                 lim = limit - c["pad"]
                 body = 0
                 n = 0
@@ -132,12 +154,18 @@ def split(doc, t, first_room, page_room):
                     any_line = True
                     placed = max(placed, c["pad"] + body - c["lines"][n - 1][1])
                 c["lines"] = c["lines"][n:]
-                c["decl"] = max(c["pad"], c["decl"] - (c["pad"] + body))
             if any_line:
                 h = max(placed, min(decl_max, limit))
                 y += h + cs
-                used_in_row += h
+                # 이어지는 칸의 선언 높이 = 선언 - 앞 조각 행 높이
+                for c in own:
+                    c["decl"] = max(c["pad"], c["decl"] - h)
+                used_in_row = 1
                 cut = True
+                # 내용이 다 놓였고 남은 선언 높이가 작으면 다음 조각에 이어지지 않는다
+                if all(not c["lines"] for c in own) and max(c["decl"] for c in own) < 1283:
+                    r += 1
+                    used_in_row = 0
             break
         if r == start and not cut:
             if first:
