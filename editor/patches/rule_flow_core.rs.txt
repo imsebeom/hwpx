@@ -213,7 +213,10 @@ pub fn all_table_heights(doc: &Document) -> Vec<Option<i32>> {
 /// 칸 한 줄: (줄 높이, 뒤 간격, 앞 문단 위 간격)
 type CellLine = (i32, i32, i32);
 
+pub use crate::model::paragraph::RuleFrag;
+
 struct RowCell {
+    col: u16,
     pad: i32,
     decl: i32,
     rs: usize,
@@ -246,6 +249,11 @@ fn cell_lines(doc: &Document, c: &Cell) -> Option<Vec<CellLine>> {
 
 /// 표를 나눠 조각 높이 목록을 낸다. 첫 원소 0 이면 첫 조각을 놓지 못한 것이다
 fn split_table(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Option<Vec<i32>> {
+    split_table_frags(doc, t, first_room, page_room).map(|x| x.0)
+}
+
+/// 조각 높이와 조각마다의 행, 칸 줄 범위
+fn split_table_frags(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Option<(Vec<i32>, Vec<RuleFrag>)> {
     if !table_ok(t) {
         return None;
     }
@@ -262,7 +270,7 @@ fn split_table(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Op
         let content = stack(doc, &c.paragraphs)?;
         let decl = c.height as i32;
         ends[r1].push((r0, decl.max(u.max(pad)).max(pad + content)));
-        cells[r0].push(RowCell { pad, decl, rs, lines: cell_lines(doc, c), header: c.is_header });
+        cells[r0].push(RowCell { col: c.col, pad, decl, rs, lines: cell_lines(doc, c), header: c.is_header });
     }
     let mut tops = vec![cs; rows + 1];
     for r in 0..rows {
@@ -272,9 +280,12 @@ fn split_table(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Op
         }
         tops[r + 1] = nxt;
     }
+    for row in &mut cells {
+        row.sort_by_key(|c| c.col);
+    }
     // 표 전체가 들어가면 나누지 않는다
     if tops[rows] <= first_room + 1 {
-        return Some(vec![tops[rows]]);
+        return Some((vec![tops[rows]], Vec::new()));
     }
     let mut head_end = 0;
     if t.repeat_header {
@@ -295,6 +306,9 @@ fn split_table(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Op
     // 파서는 HWPX pageBreak=TABLE 을 CellBreak 로 옮긴다
     let table_only = matches!(t.page_break, TablePageBreak::CellBreak);
     let mut frags = Vec::new();
+    let mut descs: Vec<RuleFrag> = Vec::new();
+    let mut consumed: Vec<Vec<usize>> = cells.iter().map(|row| vec![0; row.iter().filter(|c| c.rs == 1).count()]).collect();
+    let mut next_start_cut: Vec<usize> = Vec::new();
     let (mut r, mut continued, mut room, mut first, mut guard) = (0usize, false, first_room, true, 0);
     while r < rows {
         guard += 1;
@@ -304,6 +318,11 @@ fn split_table(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Op
         let mut y = cs + if !first && r >= head_end { head } else { 0 };
         let start = r;
         let mut cut = false;
+        let start_cut = std::mem::take(&mut next_start_cut);
+        let mut start_h: Option<i32> = None;
+        let mut end_h: Option<i32> = None;
+        let mut end_cut: Vec<usize> = Vec::new();
+        let mut end_row: Option<usize> = None;
         while r < rows {
             let row_h = if continued {
                 // 이어지는 행: 남은 칸 줄과 남은 선언 높이로 다시 잰다
@@ -313,6 +332,9 @@ fn split_table(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Op
                     let body: i32 = ls.iter().map(|l| l.0 + l.1 + l.2).sum::<i32>()
                         - ls.last().map_or(0, |l| l.1);
                     h = h.max(c.pad + body).max(c.decl).max(c.pad);
+                }
+                if r == start {
+                    start_h = Some(h);
                 }
                 h + cs
             } else {
@@ -340,7 +362,7 @@ fn split_table(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Op
             }
             let decl_max = own.iter().map(|&i| cells[r][i].decl).max().unwrap_or(0);
             let (mut placed, mut any) = (0, false);
-            for &i in &own {
+            for (oi, &i) in own.iter().enumerate() {
                 let c = &mut cells[r][i];
                 let lim = limit - c.pad;
                 let ls = c.lines.as_mut().unwrap();
@@ -357,22 +379,28 @@ fn split_table(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Op
                     placed = placed.max(c.pad + body - ls[n - 1].1);
                 }
                 ls.drain(0..n);
+                consumed[r][oi] += n;
             }
             if any {
                 let h = placed.max(decl_max.min(limit));
                 y += h + cs;
+                let rest = own.iter().map(|&i| cells[r][i].decl).max().unwrap_or(0) - h;
                 for &i in &own {
                     let c = &mut cells[r][i];
                     c.decl = c.pad.max(c.decl - h);
                 }
                 continued = true;
                 cut = true;
+                end_h = Some(h);
+                end_cut = consumed[r].clone();
+                end_row = Some(r + 1);
+                next_start_cut = end_cut.clone();
                 // 내용이 다 놓였고 남은 선언 높이가 작으면 다음 조각에 이어지지 않는다
                 let done = own.iter().all(|&i| cells[r][i].lines.as_ref().is_some_and(|l| l.is_empty()));
-                let rest = own.iter().map(|&i| cells[r][i].decl).max().unwrap_or(0);
                 if done && rest < 1283 {
                     r += 1;
                     continued = false;
+                    next_start_cut.clear();
                 }
             }
             break;
@@ -388,11 +416,12 @@ fn split_table(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Op
             r += 1;
             continued = false;
         }
+        descs.push(RuleFrag { start_row: start, end_row: end_row.unwrap_or(r), start_cut, end_cut, start_h, end_h });
         frags.push(y);
         first = false;
         room = page_room;
     }
-    Some(frags)
+    Some((frags, descs))
 }
 
 /// 컨트롤마다 그 컨트롤이 든 줄 번호. 앞 글자 끝에 같은 자리 앞 컨트롤 8칸씩 더한 위치를 줄 시작과 비교한다
@@ -436,6 +465,11 @@ fn object_caption_extra(doc: &Document, c: &Control) -> i32 {
 
 /// 표 위치: (문단, 컨트롤, 쪽, 위치)
 pub type RuleTop = (usize, usize, u32, i32);
+
+thread_local! {
+    /// 쌓는 동안 나뉜 표의 조각을 모은다: (문단, 컨트롤, 0부터 센 쪽, 바깥 위, 바깥 아래, 마지막 조각 높이, 조각들)
+    static SPLITS: std::cell::RefCell<Vec<(usize, usize, u32, i32, i32, i32, Vec<RuleFrag>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 /// 쌓는 중의 쪽 상태
 struct Flow {
@@ -626,6 +660,8 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                 let (a, b) = object_box(doc, c, cm);
                 let off = signed(cm.vertical_offset).max(0);
                 let tbl = if let Control::Table(t) = c { Some(&**t) } else { None };
+                // 위 캡션은 표 위에 놓이므로 표 위치에 더한다
+                let top_cap = tbl.filter(|t| t.caption.as_ref().is_some_and(|c| matches!(c.direction, CaptionDirection::Top))).map_or(0, |t| caption_extra(doc, t));
                 let h = match tbl {
                     Some(t) => table_height(doc, t)?,
                     None => cm.height as i32,
@@ -642,7 +678,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                     }
                     f.floats.push((org + off, org + off + a + h + b));
                     if tbl.is_some() {
-                        tops.push((pi, ci, f.page, org + off + a));
+                        tops.push((pi, ci, f.page, org + off + a + top_cap));
                     }
                     continue;
                 }
@@ -672,20 +708,23 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                             // 본문과 함께 움직이지 않는 표는 쪽 안으로 올라온다
                             let t2 = (bh - (a + h + b)).max(0);
                             f.floats.push((t2, t2 + a + h + b));
-                            tops.push((pi, ci, f.page, t2 + a));
+                            tops.push((pi, ci, f.page, t2 + a + top_cap));
                         }
                     }
                     None => {
                         f.floats.push((top, top + a + h + b));
-                        tops.push((pi, ci, f.page, top + a));
+                        tops.push((pi, ci, f.page, top + a + top_cap));
                     }
                     Some(x) if x.len() == 1 => {
                         f.floats.push((top, top + a + x[0] + b));
-                        tops.push((pi, ci, f.page, top + a));
+                        tops.push((pi, ci, f.page, top + a + top_cap));
                     }
                     Some(x) => {
                         if x[0] > 0 {
-                            tops.push((pi, ci, f.page, top + a));
+                            tops.push((pi, ci, f.page, top + a + top_cap));
+                            if let Some((_, d)) = split_table_frags(doc, t, bh - 1 - top - a - b, bh - 1 - a - b) {
+                                SPLITS.with(|v| v.borrow_mut().push((pi, ci, f.page - 1, a, b, x[x.len() - 1], d)));
+                            }
                         }
                         // 앞서 넘어온 개체가 있으면 그 아래에 놓는다
                         f.page += x.len() as u32 - 2;
@@ -804,5 +843,22 @@ pub fn fill_rule_rows(doc: &mut Document) {
     let mut it = vals.into_iter();
     for sec in &mut doc.sections {
         assign_rows(&mut sec.paragraphs, &mut it);
+    }
+}
+
+/// 나뉠 표의 조각을 문단에 적는다. 쪽 나누기 전에 부른다
+pub fn fill_rule_split(doc: &mut Document) {
+    for si in 0..doc.sections.len() {
+        SPLITS.with(|v| v.borrow_mut().clear());
+        let done = simulate_section(doc, &doc.sections[si]).is_some();
+        let got = SPLITS.with(|v| std::mem::take(&mut *v.borrow_mut()));
+        for p in &mut doc.sections[si].paragraphs {
+            p.rule_split.clear();
+        }
+        if done {
+            for (pi, ci, page, a, b, last, frags) in got {
+                doc.sections[si].paragraphs[pi].rule_split.push((ci, page, a, b, last, frags));
+            }
+        }
     }
 }
