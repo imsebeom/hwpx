@@ -148,8 +148,17 @@ fn cell_padding(t: &Table, c: &Cell) -> i32 {
     m.top as i32 + m.bottom as i32
 }
 
+/// 행 수가 있고 모든 칸이 그 안에서 시작하는 표만 규칙으로 잰다
+fn table_ok(t: &Table) -> bool {
+    let rows = t.row_count as usize;
+    rows > 0 && t.cells.iter().all(|c| (c.row as usize) < rows)
+}
+
 /// 표 높이: 행을 위에서부터 확정한다. 병합 칸의 모자란 몫은 그 칸이 끝나는 행에 붙는다
 pub fn table_height(doc: &Document, t: &Table) -> Option<i32> {
+    if !table_ok(t) {
+        return None;
+    }
     let rows = t.row_count as usize;
     let cs = t.cell_spacing as i32;
     let u = if t.raw_table_record_attr & 0x08 != 0 { 1 } else { 100 };
@@ -237,6 +246,9 @@ fn cell_lines(doc: &Document, c: &Cell) -> Option<Vec<CellLine>> {
 
 /// 표를 나눠 조각 높이 목록을 낸다. 첫 원소 0 이면 첫 조각을 놓지 못한 것이다
 fn split_table(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Option<Vec<i32>> {
+    if !table_ok(t) {
+        return None;
+    }
     let rows = t.row_count as usize;
     let cs = t.cell_spacing as i32;
     let u = if t.raw_table_record_attr & 0x08 != 0 { 1 } else { 100 };
@@ -732,6 +744,9 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
 
 /// 행마다 높이(칸 간격 제외). 위에서부터 확정한다
 pub fn row_heights(doc: &Document, t: &Table) -> Option<Vec<i32>> {
+    if !table_ok(t) {
+        return None;
+    }
     let rows = t.row_count as usize;
     let cs = t.cell_spacing as i32;
     let u = if t.raw_table_record_attr & 0x08 != 0 { 1 } else { 100 };
