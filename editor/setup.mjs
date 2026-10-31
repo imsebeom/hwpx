@@ -875,6 +875,10 @@ const RUST_PATCHES = [
     ['reset-no-rewind-table-layout', 'src/renderer/layout/table_layout.rs'],
     ['reset-unit-keep-typeset', 'src/renderer/typeset.rs'],
     ['first-cut-fit-typeset', 'src/renderer/typeset.rs'],
+    ['zero-split-signal-typeset', 'src/renderer/typeset.rs'],
+    ['shape-then-table-layout', 'src/renderer/layout.rs'],
+    ['reset-strict-table-layout', 'src/renderer/layout/table_layout.rs'],
+    ['absorb-page-half-table-layout', 'src/renderer/layout/table_layout.rs'],
   ].flatMap(([id, file]) => {
     const blocks = fs.readFileSync(path.join(HERE, 'patches', `${id}.rs`), 'utf8').replace(/\r\n/g, '\n')
       .replace(/^\/\/ ==== find ====\n/, '').split('\n// ==== next ====\n').map((b) => b.split('\n// ==== replace ====\n'));
