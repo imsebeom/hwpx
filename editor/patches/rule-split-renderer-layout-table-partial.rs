@@ -15,19 +15,19 @@ let table_y = match table.rule_top {
                 && (cell_was_split || cell_content_cut_by_slice)
             {
 // ==== replace ====
-            // 앞 조각에서 이어지지 않고 끝만 잘린 칸은 보이는 띠 안에서 정렬을 유지한다
-            let cell_starts_cut = probe_windowed
-                || cut_units.is_some_and(|(start_unit, _)| start_unit > 0)
-                || line_ranges.as_ref().is_some_and(|ranges| ranges.iter().any(|&(s, _)| s != 0));
-            // 잘린 자리의 문단에 표가 있으면 그 표도 나뉘어 띠를 채우므로 위부터 흐른다
-            let cell_has_object = !probe_windowed && line_ranges.as_ref().is_some_and(|ranges| {
-                ranges.iter().enumerate().any(|(i, &(_, e))| {
-                    let total = composed_store.eager_slice().get(i).map_or(0, |c| c.lines.len());
-                    e < total && cell.paragraphs.get(i).is_some_and(|q| q.controls.iter().any(|k| matches!(k, Control::Table(_))))
-                })
-            });
-            let end_only_cut = self.profile.get().hwpx_container() && end_row_height_override.is_some() && !cell_starts_cut && !cell_has_object;
+            // 나뉜 칸도 조각마다 (그 조각 안쪽 높이 - 그 조각 내용) 으로 정렬한다
+            let keep_align_in_fragment = self.profile.get().hwpx_container() && !probe_windowed && is_in_split_row;
             let effective_align = if (is_in_split_row || is_rowbreak_straddle)
                 && (cell_was_split || cell_content_cut_by_slice)
-                && !end_only_cut
+                && !keep_align_in_fragment
             {
+// ==== next ====
+            let centered_content_height =
+                if effective_align == VerticalAlign::Center && owns_end_tail {
+// ==== replace ====
+            let centered_content_height =
+                if effective_align == VerticalAlign::Center && keep_align_in_fragment && cut_units.is_some() {
+                    // 그 조각 내용: 칸 안 표와 개체도 단위 높이로 든다
+                    let (su, eu) = cut_units.unwrap_or((0, 0));
+                    self.cell_units(cell, table, styles).iter().skip(su).take(eu.saturating_sub(su)).map(|u| u.height).sum()
+                } else if effective_align == VerticalAlign::Center && owns_end_tail {
