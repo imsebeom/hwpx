@@ -305,6 +305,166 @@ def doc_para(d, p):
     return d.para.get(p.get("paraPrIDRef"), (0, 0))
 
 
+def cell_lines(doc, tc):
+    """칸의 줄을 (줄 높이, 뒤 간격, 앞 문단 위 간격) 목록으로. 개체가 든 칸은 None"""
+    out = []
+    for p in tc.find(HP + "subList").findall(HP + "p"):
+        prev, nxt = doc.para.get(p.get("paraPrIDRef"), (0, 0))
+        segs = lines(p)
+        if not segs:
+            return None
+        for i, sg in enumerate(segs):
+            if any(o.find(HP + "pos").get("treatAsChar") == "0" for o in objects(p)):
+                return None
+            out.append(
+                (
+                    line_height(doc, p, i),
+                    int(sg.get("spacing")) + (nxt if i == len(segs) - 1 else 0),
+                    prev if i == 0 else 0,
+                )
+            )
+    return out
+
+
+def split_table(doc, t, room):
+    """표를 나눈다. room: 첫 조각에 쓸 수 있는 행 영역 높이. 반환: 조각 높이 목록, 다루지 못하면 None"""
+    rows = int(t.get("rowCnt"))
+    cs = int(t.get("cellSpacing", 0))
+    im = t.find(HP + "inMargin")
+    u = 1 if t.get("noAdjust") == "1" else 100
+    brk = t.get("pageBreak")
+    grid = {}
+    for tr in t.findall(HP + "tr"):
+        for tc in tr.findall(HP + "tc"):
+            a = tc.find(HP + "cellAddr")
+            sp = tc.find(HP + "cellSpan")
+            if int(sp.get("rowSpan")) != 1:
+                return None
+            if tc.get("hasMargin") == "1":
+                m = tc.find(HP + "cellMargin")
+                pad = int(m.get("top")) + int(m.get("bottom"))
+            else:
+                pad = int(im.get("top")) + int(im.get("bottom"))
+            ls = cell_lines(doc, tc)
+            if ls is None:
+                return None
+            grid.setdefault(int(a.get("rowAddr")), []).append(
+                {"pad": pad, "lines": ls, "decl": int(tc.find(HP + "cellSz").get("height")), "header": tc.get("header") == "1"}
+            )
+
+    def row_need(cells):
+        n = u
+        for c in cells:
+            body = 0
+            for i, (h, sp, pv) in enumerate(c["lines"]):
+                body += pv + h + (sp if i < len(c["lines"]) - 1 else 0)
+            n = max(n, c["pad"] + body, c["decl"], c["pad"])
+        return n
+
+    head = 0
+    if t.get("repeatHeader") == "1":
+        for r in range(rows):
+            if any(c["header"] for c in grid.get(r, [])):
+                head += row_need(grid[r]) + cs
+            else:
+                break
+    frags = []
+    r = 0
+    avail = room
+    first_frag = True
+    while r < rows:
+        y = cs + (head if not first_frag else 0)
+        start = r
+        cut = False
+        while r < rows:
+            need = row_need(grid[r])
+            limit = avail - y - cs - u
+            if need <= limit:
+                y += need + cs
+                r += 1
+                continue
+            if brk == "TABLE":
+                break
+            forced = r == start and not first_frag
+            placed = 0
+            any_line = False
+            decl_max = max(c["decl"] for c in grid[r])
+            for c in grid[r]:
+                lim = limit - c["pad"]
+                body = 0
+                n = 0
+                for h, sp, pv in c["lines"]:
+                    if body + pv + h > lim and not (forced and n == 0):
+                        break
+                    body += pv + h + sp
+                    n += 1
+                if n:
+                    any_line = True
+                    last_sp = c["lines"][n - 1][1]
+                    placed = max(placed, c["pad"] + body - last_sp)
+                c["lines"] = c["lines"][n:]
+                c["decl"] = max(c["pad"], c["decl"] - (c["pad"] + body))
+            if any_line:
+                # 나뉜 행 높이: 놓인 내용과 (칸 선언 높이, 한계 중 작은 값) 가운데 큰 값
+                y += max(placed, min(decl_max, limit)) + cs
+                cut = True
+            break
+        if r == start and not cut:
+            if first_frag:
+                frags.append(0)
+                first_frag = False
+                avail = None
+                return frags  # 첫 조각이 비면 표 전체가 다음 쪽으로(시제품 범위 밖)
+            return None
+        frags.append(y)
+        first_frag = False
+        avail = room_next
+    return frags
+
+
+room_next = 0
+
+
+def check_split(files, show):
+    global room_next
+    st = Counter()
+    ex = []
+    for f in files:
+        d = Doc(f)
+        for sec in d.sections:
+            bh = body_height(sec)
+            room_next = bh
+            for p in sec.findall(HP + "p"):
+                segs = lines(p)
+                for o in objects(p):
+                    if o.tag != HP + "tbl":
+                        continue
+                    P = o.find(HP + "pos")
+                    if P.get("treatAsChar") != "0" or o.get("pageBreak") == "NONE" or not segs:
+                        continue
+                    sz = int(o.find(HP + "sz").get("height"))
+                    h = table_height(d, o)
+                    if h is None or h <= sz + 10:
+                        continue
+                    oa, ob = outer(o)
+                    off = max(sgn(P.get("vertOffset")), 0) if P.get("vertRelTo") == "PARA" else 0
+                    top = int(segs[0].get("vertpos"))
+                    room = bh - 1 - top - off - oa - ob
+                    st["나뉜 표"] += 1
+                    fr = split_table(d, o, room)
+                    if fr is None:
+                        st["범위 밖(병합, 칸 안 개체)"] += 1
+                        continue
+                    if abs(fr[0] - sz) <= 10:
+                        st["첫 조각 맞음"] += 1
+                    else:
+                        st["첫 조각 다름"] += 1
+                        ex.append((os.path.basename(f)[:4], "계산", fr[0], "저장", sz, "차", fr[0] - sz, "room", room, o.get("pageBreak"), "조각", len(fr)))
+    print("표 나누기", dict(st))
+    for e in ex[:show]:
+        print(" ", e)
+
+
 def main():
     args = sys.argv[1:]
     show = int(args[args.index("--show") + 1]) if "--show" in args else 15
@@ -314,7 +474,8 @@ def main():
     )
     files = sorted(glob.glob(os.path.join(folder, "*.hwpx")))
     check_tables(files, 0)
-    check_flow(files, show)
+    check_flow(files, 0)
+    check_split(files, show)
 
 
 if __name__ == "__main__":
