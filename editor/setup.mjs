@@ -928,6 +928,7 @@ const RUST_PATCHES = [
     ['rule-break-parser', 'src/parser/hwpx/section.rs'],
     ['rule-track-delete', 'src/parser/hwpx/section.rs'],
     ['rule-track-delete-reset', 'src/parser/hwpx/section.rs'],
+    ['rule-master-flow', 'src/renderer/layout.rs'],
     ['rule-form-builder', 'src/paint/builder.rs'],
     ['rule-form-canvaskit_policy', 'src/renderer/canvaskit_policy.rs'],
     ['rule-form-renderer', 'src/renderer/skia/renderer.rs'],
