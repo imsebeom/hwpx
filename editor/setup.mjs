@@ -928,6 +928,8 @@ const RUST_PATCHES = [
     ['rule-break-parser', 'src/parser/hwpx/section.rs'],
     ['rule-track-delete', 'src/parser/hwpx/section.rs'],
     ['rule-track-delete-reset', 'src/parser/hwpx/section.rs'],
+    ['rule-text-layout', 'src/renderer/layout.rs'],
+    ['rule-text-entry', 'src/renderer/layout/paragraph_layout.rs'],
     ['rule-master-flow', 'src/renderer/layout.rs'],
     ['rule-form-builder', 'src/paint/builder.rs'],
     ['rule-form-canvaskit_policy', 'src/renderer/canvaskit_policy.rs'],
@@ -949,9 +951,10 @@ const RUST_PATCHES = [
 const builtMark = path.join(pkgDir, '.claude-patched');
 const builtIds = fs.existsSync(builtMark) ? fs.readFileSync(builtMark, 'utf8') : '';
 // 규칙 코어는 패치 번호가 없으니 내용 해시로 다시 빌드할지 정한다
-const ruleCoreMark = `rule-core-${createHash('sha256').update(fs.readFileSync(path.join(HERE, 'patches', 'rule_flow_core.rs.txt'))).update(fs.readFileSync(path.join(HERE, 'patches', 'rule_break_core.rs.txt'))).digest('hex').slice(0, 16)}`;
+const ruleCoreMark = `rule-core-${createHash('sha256').update(fs.readFileSync(path.join(HERE, 'patches', 'rule_flow_core.rs.txt'))).update(fs.readFileSync(path.join(HERE, 'patches', 'rule_break_core.rs.txt'))).update(fs.readFileSync(path.join(HERE, 'patches', 'rule_text_core.rs.txt'))).digest('hex').slice(0, 16)}`;
 if (hasRust && (RUST_PATCHES.some((p) => !builtIds.includes(p.id)) || !builtIds.includes(ruleCoreMark))) {
   fs.copyFileSync(path.join(HERE, 'patches', 'rule_break_core.rs.txt'), path.join(RHWP, 'src/renderer/composer/rule_break.rs'));
+  fs.copyFileSync(path.join(HERE, 'patches', 'rule_text_core.rs.txt'), path.join(RHWP, 'src/renderer/layout/rule_text.rs'));
   fs.copyFileSync(path.join(HERE, 'patches', 'rule_flow_core.rs.txt'), path.join(RHWP, 'src/renderer/rule_flow.rs'));   // 규칙 코어
   for (const p of RUST_PATCHES) {
     const f = path.join(RHWP, p.file);
