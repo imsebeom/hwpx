@@ -209,6 +209,37 @@ def object_lines(p):
     return out
 
 
+def line_notes(p):
+    """줄 번호별 본문 각주 목록. 칸 안 각주는 쪽 공간을 차감하지 않으므로 뺀다"""
+    starts = [int(x.get("textpos")) for x in R.lines(p)]
+    pos = 0
+    out = {}
+    for r in p.findall(HP + "run"):
+        for e in r:
+            tag = e.tag.split("}")[1]
+            if tag == "t":
+                pos += len(e.text or "")
+                for c in e:
+                    pos += 8 if c.tag.endswith("Mark") else 1
+                    pos += len(c.tail or "")
+                continue
+            if tag == "ctrl":
+                for c in e:
+                    if c.tag == HP + "footNote":
+                        line = 0
+                        for i, st in enumerate(starts):
+                            if st <= pos:
+                                line = i
+                        out.setdefault(line, []).append(c)
+            pos += 8
+    return out
+
+
+def note_height(doc, n):
+    """각주 본문 높이. 마지막 줄 뒤 간격은 넣지 않는다"""
+    return R.stack(doc, n.find(HP + "subList").findall(HP + "p")) or 0
+
+
 def simulate(doc, sec):
     """문서를 쌓아 문단 첫 줄마다 (쪽, 위치) 를 낸다. 순서: 앞 개체에 비키기 → 쪽 끝 판정 → 자기 개체 놓기"""
     bh = R.body_height(sec)
@@ -217,6 +248,7 @@ def simulate(doc, sec):
     floats = []
     out = {}
     ps = sec.findall(HP + "p")
+    note_used = 0
 
     def below(top, h):
         for fa, fb in sorted(floats):
@@ -224,8 +256,20 @@ def simulate(doc, sec):
                 top = fb
         return top
 
-    def fits(top, h):
-        return top + h < bh
+    sp = next(sec.iter(HP + "footNotePr")).find(HP + "noteSpacing")
+    note_first = int(sp.get("aboveLine")) + int(sp.get("belowLine"))
+    note_gap = int(sp.get("betweenNotes"))
+    note_used = 0
+
+    def note_cost(lst):
+        # 첫 각주는 구분선 위아래, 다음부터는 각주 사이 간격을 더한다
+        used = note_used
+        for n in lst:
+            used += (note_gap if used else note_first) + note_height(doc, n)
+        return used
+
+    def fits(top, h, lst=()):
+        return top + h + note_cost(lst) < bh
 
     for pi, p in enumerate(ps):
         prev, nxt = doc.para.get(p.get("paraPrIDRef"), (0, 0))
@@ -237,16 +281,20 @@ def simulate(doc, sec):
             page += 1
             y = 0
             floats = []
+            note_used = 0
         heights = [R.line_height(doc, p, i) for i in range(len(segs))]
         spacing = [int(x.get("spacing")) for x in segs]
         # 줄을 시험으로 놓아 몇 줄이 이 쪽에 드는지 본다
         ty = below(y + prev, heights[0])
         fit = 0
         cur = ty
+        notes = line_notes(p)
+        seen = []
         for i in range(len(segs)):
             if i:
                 cur = below(cur, heights[i])
-            if not fits(cur, heights[i]):
+            seen += notes.get(i, [])
+            if not fits(cur, heights[i], seen):
                 break
             fit += 1
             cur += heights[i] + spacing[i]
@@ -265,6 +313,7 @@ def simulate(doc, sec):
             page += 1
             y = 0
             floats = []
+            note_used = 0
             ty = below(prev, heights[0])
         empty = not R.has_text(p)
         lines_of = object_lines(p)
@@ -308,10 +357,13 @@ def simulate(doc, sec):
                 cur = below(cur, heights[i])
                 if i == 0:
                     out[pi] = (page, cur, False)
-            if not fits(cur, heights[i]) and (i > 0 or cur > 0):
+            if not fits(cur, heights[i], notes.get(i, [])) and (i > 0 or cur > 0):
                 page += 1
                 floats = []
+                note_used = 0
                 cur = 0
+            # 각주는 줄을 놓은 뒤 등록한다
+            note_used = note_cost(notes.get(i, []))
             y = cur + heights[i] + spacing[i]
             cur = y
         if pushed and n == 1 and tb.get(0):
