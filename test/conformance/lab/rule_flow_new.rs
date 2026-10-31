@@ -12,7 +12,8 @@ fn para_spacing(doc: &Document, p: &Paragraph) -> (i32, i32) {
     doc.doc_info
         .para_shapes
         .get(p.para_shape_id as usize)
-        .map(|s| (s.spacing_before, s.spacing_after))
+        // 모델은 문단 간격을 2배로 저장한다
+        .map(|s| (s.spacing_before / 2, s.spacing_after / 2))
         .unwrap_or((0, 0))
 }
 
@@ -76,7 +77,6 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
         }
         let anchor = y;
         let empty_anchor = !has_text(p);
-        let mut own = false;
         for c in &p.controls {
             let Some(cm) = object_common(c) else { continue };
             if cm.treat_as_char
@@ -103,13 +103,13 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
             }
             floats.push((top, top + a + h + b));
             bottom = bottom.max(top + a + h + b);
-            own = true;
         }
         floats.sort();
         for i in 0..p.line_segs.len() {
             let h = line_height(doc, p, i)?;
             let mut top = if i == 0 { y + prev } else { y };
-            if !(i == 0 && empty_anchor && own) {
+            // 칸 안 빈 문단의 첫 줄은 개체에 비키지 않는다(저장 sz 대조로 확인)
+            if !(i == 0 && empty_anchor && !floats.is_empty()) {
                 for &(fa, fb) in &floats {
                     if top < fb && top + h > fa {
                         top = fb;
@@ -125,7 +125,8 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
 }
 
 fn cell_padding(t: &Table, c: &Cell) -> i32 {
-    let m = c.effective_padding_in(t);
+    // 칸 여백 표지가 켜지면 칸 값, 꺼지면 표 값을 통째로 고른다
+    let m = if c.apply_inner_margin { &c.padding } else { &t.padding };
     m.top as i32 + m.bottom as i32
 }
 

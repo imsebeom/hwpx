@@ -1,6 +1,6 @@
-"""Rust 규칙 코어의 표 높이를 파이썬 시제품과 대조한다.
+"""Rust 규칙 코어의 표 높이를 파이썬 시제품, 한/글 저장 sz 와 대조한다.
 
-python rule_flow_diff.py <exe>
+python rule_flow_diff.py <exe> [--show N]
 """
 
 import glob
@@ -10,6 +10,7 @@ import sys
 from collections import Counter
 
 EXE = sys.argv[1]
+SHOW = int(sys.argv[sys.argv.index("--show") + 1]) if "--show" in sys.argv else 20
 sys.argv = ["x"]
 import rule_flow as R
 
@@ -22,7 +23,23 @@ st = Counter()
 bad = []
 for f in sorted(glob.glob(os.path.join(root, "*.hwpx"))):
     d = R.Doc(f)
-    py = [R.table_height(d, t) for sec in d.sections for t in sec.iter(HP + "tbl")]
+    # 본문 표만(머리말, 각주 안 표는 Rust 쪽 목록에 없다)
+    tbls = []
+
+    def walk(t):
+        tbls.append(t)
+        for tr in t.findall(HP + "tr"):
+            for tc in tr.findall(HP + "tc"):
+                for p in tc.find(HP + "subList").findall(HP + "p"):
+                    for r in p.findall(HP + "run"):
+                        for x in r.findall(HP + "tbl"):
+                            walk(x)
+
+    for sec in d.sections:
+        for p in sec.findall(HP + "p"):
+            for r in p.findall(HP + "run"):
+                for x in r.findall(HP + "tbl"):
+                    walk(x)
     o = subprocess.run(
         [EXE, f],
         capture_output=True,
@@ -35,17 +52,46 @@ for f in sorted(glob.glob(os.path.join(root, "*.hwpx"))):
     rs = [x.split("\t")[2] for x in o.split("\n") if "\tRULEH\t" in x]
     rs = [None if v == "-" else int(v) for v in rs]
     st["문서"] += 1
-    if len(rs) != len(py):
+    if len(rs) != len(tbls):
         st["표 수 다름"] += 1
-        bad.append((os.path.basename(f)[:4], "표 수", len(py), len(rs)))
+        bad.append((os.path.basename(f)[:4], "표 수", len(tbls), len(rs)))
         continue
-    for i, (a, b) in enumerate(zip(py, rs)):
+    for i, (t, b) in enumerate(zip(tbls, rs)):
+        a = R.table_height(d, t)
+        sz = int(t.find(HP + "sz").get("height"))
         st["표"] += 1
         if a == b:
             st["같음"] += 1
-        else:
-            st["다름"] += 1
-            bad.append((os.path.basename(f)[:4], i, a, b))
+            continue
+        st["다름"] += 1
+        ok_a = a is not None and abs(a - sz) <= 10
+        ok_b = b is not None and abs(b - sz) <= 10
+        k = (
+            "둘 다 sz"
+            if ok_a and ok_b
+            else "파이썬이 sz"
+            if ok_a
+            else "Rust 가 sz"
+            if ok_b
+            else "둘 다 아님"
+        )
+        st[k] += 1
+        bad.append(
+            (
+                os.path.basename(f)[:4],
+                i,
+                "py",
+                a,
+                "rs",
+                b,
+                "sz",
+                sz,
+                k,
+                t.get("rowCnt"),
+                t.get("colCnt"),
+                t.find(HP + "pos").get("treatAsChar"),
+            )
+        )
 print(dict(st))
-for b in bad[:20]:
+for b in bad[:SHOW]:
     print(b)
