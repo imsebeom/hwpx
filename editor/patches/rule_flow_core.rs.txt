@@ -111,7 +111,7 @@ fn line_char_size(doc: &Document, p: &Paragraph, i: usize) -> i32 {
     size
 }
 
-/// 줄 뒤 간격. 비율은 글자 크기로 낸다: 4 x MulDiv(크기 / 4, 비율 - 100, 100)
+/// 줄 뒤 간격. 엔진 값을 쓰되 문단 끝 글자가 줄을 키웠으면 비율 간격을 그 크기로 다시 낸다
 fn line_gap(doc: &Document, p: &Paragraph, i: usize) -> i32 {
     use crate::model::style::LineSpacingType;
     let v = lines(p);
@@ -120,7 +120,7 @@ fn line_gap(doc: &Document, p: &Paragraph, i: usize) -> i32 {
     }
     let size = line_char_size(doc, p, i);
     match doc.doc_info.para_shapes.get(p.para_shape_id as usize) {
-        Some(ps) if size > 0 && matches!(ps.line_spacing_type, LineSpacingType::Percent) => {
+        Some(ps) if size > v[i].text_height && matches!(ps.line_spacing_type, LineSpacingType::Percent) => {
             4 * (((size / 4) as i64 * (ps.line_spacing - 100) as i64 + 50) / 100) as i32
         }
         _ => v[i].line_spacing,
@@ -160,12 +160,9 @@ fn line_height(doc: &Document, p: &Paragraph, i: usize) -> Option<i32> {
     if p.line_segs_saved {
         return Some(v[i].text_height);
     }
-    // 글꼴 줄 높이 문단은 글꼴 지표로 재므로 엔진 값을 쓴다
-    if doc.doc_info.para_shapes.get(p.para_shape_id as usize).is_some_and(|s| s.attr1 & (1 << 22) != 0) {
-        return Some(v[i].text_height);
-    }
     // 줄 높이 = 글자 크기와 그 줄 글자처럼 취급 개체(높이 + 바깥 여백)의 최대
     let mut h = line_char_size(doc, p, i);
+    let mut has_object = false;
     for (&l, c) in control_lines(p).iter().zip(&p.controls) {
         if l != i {
             continue;
@@ -178,9 +175,11 @@ fn line_height(doc: &Document, p: &Paragraph, i: usize) -> Option<i32> {
             Control::Table(t) => table_height(doc, t)? + t.outer_margin_top as i32 + t.outer_margin_bottom as i32 + caption_extra(doc, t),
             _ => m.height as i32 + m.margin.top as i32 + m.margin.bottom as i32 + object_caption_extra(doc, c),
         };
+        has_object = true;
         h = h.max(obj);
     }
-    Some(if h > 0 { h } else { v[i].text_height })
+    // 글자 줄은 엔진 값(글꼴 지표 경로 포함)과 글자 크기 중 큰 값이다
+    Some(if has_object { h } else { h.max(v[i].text_height) })
 }
 
 /// 문단을 위에서부터 쌓아 내용 바닥을 낸다. 마지막 줄 뒤 간격은 넣지 않는다. 줄 배치가 없으면 None
