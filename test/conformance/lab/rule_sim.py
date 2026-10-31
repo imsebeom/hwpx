@@ -158,12 +158,13 @@ def split(doc, t, first_room, page_room):
                 h = max(placed, min(decl_max, limit))
                 y += h + cs
                 # 이어지는 칸의 선언 높이 = 선언 - 앞 조각 행 높이
+                rest = max(c["decl"] for c in own) - h
                 for c in own:
                     c["decl"] = max(c["pad"], c["decl"] - h)
                 used_in_row = 1
                 cut = True
                 # 내용이 다 놓였고 남은 선언 높이가 작으면 다음 조각에 이어지지 않는다
-                if all(not c["lines"] for c in own) and max(c["decl"] for c in own) < 1283:
+                if all(not c["lines"] for c in own) and rest < 1283:
                     r += 1
                     used_in_row = 0
             break
