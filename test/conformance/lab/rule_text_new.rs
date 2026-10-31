@@ -1,0 +1,195 @@
+//! 규칙 조판기: 본문 글 문단의 그리기 트리. 줄 안 위치를 정수 계산으로 정한다.
+use super::super::composer::{rule_break, ComposedParagraph};
+use super::super::render_tree::*;
+use super::super::layout::resolved_to_text_style;
+use super::super::style_resolver::ResolvedStyleSet;
+use super::super::hwpunit_to_px;
+use crate::model::style::Alignment;
+use super::{LayoutEngine, LayoutRect, PageLayoutContext};
+use crate::model::paragraph::Paragraph;
+
+/// 줄 안 낱개의 왼쪽 위치(줄 시작 기준 HWPUNIT). 개수 + 1 개
+fn line_positions(widths: &[(i64, i64, bool)], avail: i64, align: Alignment, stretch: bool) -> (i64, Vec<i64>) {
+    let content = widths.iter().rposition(|w| !w.2).map_or(0, |i| i + 1);
+    let natural: i64 = widths[..content].iter().map(|w| w.0 + w.1).sum();
+    let spaces = widths[..content].iter().skip(1).filter(|w| w.2).count() as i64;
+    let gaps = content.saturating_sub(1) as i64;
+    let (mut per_space, mut per_gap, mut lead) = (0i64, 0i64, 0i64);
+    if natural > avail {
+        // 압축: 빈칸당 한도 = (가장 좁은 빈칸 + 4) / 5, 넘치는 몫은 글자 사이로
+        let need = natural - avail;
+        if spaces > 0 {
+            let narrow = widths[..content].iter().skip(1).filter(|w| w.2).map(|w| w.0 + w.1).min().unwrap_or(0);
+            let limit = (narrow + 4) / 5;
+            let each = need / spaces;
+            per_space = -each.min(limit);
+            if each > limit && gaps > 0 {
+                per_gap = -((need - limit * spaces) / gaps);
+            }
+        } else if gaps > 0 {
+            per_gap = -(need / gaps);
+        }
+    } else {
+        let extra = avail - natural;
+        match align {
+            Alignment::Right => lead = extra,
+            Alignment::Center => lead = extra / 2,
+            Alignment::Justify if stretch => {
+                if spaces > 0 {
+                    per_space = extra / spaces;
+                } else if gaps > 0 {
+                    per_gap = extra / gaps;
+                }
+            }
+            Alignment::Distribute | Alignment::Split if stretch || content > 0 => {
+                if gaps > 0 {
+                    per_gap = extra / gaps;
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::with_capacity(widths.len() + 1);
+    let mut x = 0i64;
+    out.push(x);
+    for (i, w) in widths.iter().enumerate() {
+        x += w.0 + w.1;
+        if i + 1 < content {
+            x += per_gap;
+        }
+        if i > 0 && i < content && w.2 {
+            x += per_space;
+        }
+        out.push(x.max(*out.last().unwrap_or(&0)));
+    }
+    (lead, out)
+}
+
+impl LayoutEngine {
+    /// 글만 있는 문단이면 규칙으로 그리고 다음 y 를 돌려준다. 아니면 None
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn rule_text_lines(
+        &self,
+        tree: &mut PageLayoutContext,
+        col_node: &mut RenderNode,
+        para: &Paragraph,
+        comp: &ComposedParagraph,
+        styles: &ResolvedStyleSet,
+        col_area: &LayoutRect,
+        y_start: f64,
+        start_line: usize,
+        end_line: usize,
+        section_index: usize,
+        para_index: usize,
+    ) -> Option<f64> {
+        if !styles.rule_lines() || std::env::var("CLAUDE_OLD_TEXT").is_ok() {
+            return None;
+        }
+        let ps = styles.para_styles.get(comp.para_style_id as usize)?;
+        // 테두리나 배경이 보이는 문단은 다음 단계
+        let border = (ps.border_fill_id as usize).checked_sub(1).and_then(|i| styles.border_styles.get(i)).is_some_and(|b| {
+            b.fill_color.is_some()
+                || b.pattern.is_some()
+                || b.gradient.is_some()
+                || b.image_fill.is_some()
+                || b.borders.iter().any(|l| l.line_type != crate::model::style::BorderLineType::None)
+        });
+        let simple = para.controls.is_empty()
+            && comp.numbering_text.is_none()
+            && !border
+            && comp.lines.len() == para.line_segs.len().max(para.rule_lines.len())
+            && !comp.lines.is_empty()
+            && !self.show_control_codes.get()
+            && !para.text.contains('\t')
+            && comp.lines.iter().all(|l| l.runs.iter().all(|r| r.char_overlap.is_none() && r.footnote_marker.is_none()));
+        if !simple {
+            return None;
+        }
+        let items = rule_break::items(para, styles);
+        let total_chars = para.text.chars().count();
+        if items.len() != total_chars + 1 {
+            return None;
+        }
+        let end_line = end_line.min(comp.lines.len());
+        let last_line = comp.lines.len() - 1;
+        // 먼저 전부 계산하고 맞지 않으면 건드리지 않는다
+        let mut plan = Vec::new();
+        for li in start_line..end_line {
+            let l = &comp.lines[li];
+            let cs = l.char_start;
+            let n: usize = l.runs.iter().map(|r| r.text.chars().count()).sum();
+            if cs + n > total_chars {
+                return None;
+            }
+            let widths: Vec<(i64, i64, bool)> = items[cs..cs + n]
+                .iter()
+                .map(|x| (x.width, x.spacing, matches!(x.ch, ' ' | '\u{3000}')))
+                .collect();
+            let off = rule_break::line_offset_for(para, ps, styles, l.segment_width as i64, li);
+            let avail = l.segment_width as i64 - off;
+            let stretch = li != last_line && !l.has_line_break;
+            let (lead, pos) = line_positions(&widths, avail, ps.alignment, stretch);
+            plan.push((li, off + lead, pos));
+        }
+        let px = |hu: i64| hwpunit_to_px(hu as i32, self.dpi);
+        let mut y = y_start;
+        if start_line == 0 {
+            y += ps.spacing_before;
+        }
+        for (li, lead, pos) in plan {
+            let l = &comp.lines[li];
+            let h = hwpunit_to_px(l.line_height, self.dpi);
+            let base = hwpunit_to_px(l.baseline_distance, self.dpi);
+            let x0 = col_area.x + hwpunit_to_px(l.column_start, self.dpi) + px(lead);
+            let vpos = para.line_segs.get(li).map_or(0, |s| s.vertical_pos);
+            let width = hwpunit_to_px(l.segment_width, self.dpi);
+            let mut line = RenderNode::new(
+                tree.next_id(),
+                RenderNodeType::TextLine(TextLineNode::with_para_vpos(h, base, section_index, para_index, li as u32, vpos)),
+                BoundingBox::new(x0, y, width, h),
+            );
+            let mut k = 0usize;
+            let run_count = l.runs.len();
+            for (ri, r) in l.runs.iter().enumerate() {
+                let n = r.text.chars().count();
+                let from = pos[k];
+                let rel: Vec<f64> = (0..=n).map(|i| px(pos[k + i] - from)).collect();
+                let w = *rel.last().unwrap_or(&0.0);
+                let style = resolved_to_text_style(styles, r.char_style_id, r.lang_index);
+                let border = styles.char_styles.get(r.char_style_id as usize).map_or(0, |c| c.border_fill_id);
+                let node = RenderNode::new(
+                    tree.next_id(),
+                    RenderNodeType::TextRun(TextRunNode {
+                        text: r.text.clone(),
+                        style,
+                        char_shape_id: Some(r.char_style_id),
+                        para_shape_id: Some(comp.para_style_id),
+                        section_index: Some(section_index),
+                        para_index: Some(para_index),
+                        char_start: Some(l.char_start + k),
+                        cell_context: None,
+                        is_para_end: li == last_line && ri + 1 == run_count,
+                        is_line_break_end: l.has_line_break && ri + 1 == run_count,
+                        rotation: 0.0,
+                        is_vertical: false,
+                        char_overlap: None,
+                        border_fill_id: border,
+                        baseline: base,
+                        field_marker: FieldMarkerType::None,
+                        layout_positions: if r.display_text.is_none() { Some(rel) } else { None },
+                        display_text: r.display_text.clone(),
+                    }),
+                    BoundingBox::new(x0 + px(from), y, w, h),
+                );
+                line.children.push(node);
+                k += n;
+            }
+            col_node.children.push(line);
+            y += h + hwpunit_to_px(l.line_spacing, self.dpi);
+        }
+        if end_line == comp.lines.len() {
+            y += ps.spacing_after;
+        }
+        Some(y)
+    }
+}

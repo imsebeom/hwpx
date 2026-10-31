@@ -68,7 +68,7 @@ pub(crate) fn claude_font_advance_em(ch: char, style: &TextStyle) -> Option<(i64
         [
             (
                 "pub(crate) use line_breaking::claude_repair_line_head_flags;",
-                "pub(crate) use line_breaking::rule_break_diag;\npub(crate) use line_breaking::claude_repair_line_head_flags;",
+                "pub(crate) use line_breaking::rule_break_diag;\npub(crate) use line_breaking::rule_break;\npub(crate) use line_breaking::claude_repair_line_head_flags;",
             )
         ],
     ),

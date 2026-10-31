@@ -314,6 +314,11 @@ pub(crate) fn input(para: &Paragraph, ps: &ResolvedParaStyle, styles: &ResolvedS
     }
 }
 
+/// 줄의 왼쪽에서 빠지는 폭(그리기용)
+pub(crate) fn line_offset_for(para: &Paragraph, ps: &ResolvedParaStyle, styles: &ResolvedStyleSet, width: i64, line: usize) -> i64 {
+    line_offset(&input(para, ps, styles, width, 0), line)
+}
+
 /// 줄 시작과 줄 치수를 규칙으로 만든다. 글꼴 줄 높이 문단은 false
 pub(crate) fn rule_reflow(para: &mut Paragraph, width: i32, start: i32, styles: &ResolvedStyleSet) -> bool {
     let Some(ps) = styles.para_styles.get(para.para_shape_id as usize) else { return false };
