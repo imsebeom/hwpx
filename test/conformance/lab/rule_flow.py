@@ -332,6 +332,33 @@ def doc_para(d, p):
     return d.para.get(p.get("paraPrIDRef"), (0, 0))
 
 
+def table_row_tops(doc, t):
+    """행 위치 목록. 표 높이와 같은 규칙"""
+    rows = int(t.get("rowCnt"))
+    cs = int(t.get("cellSpacing", 0))
+    im = t.find(HP + "inMargin")
+    u = 1 if t.get("noAdjust") == "1" else 100
+    ends = {}
+    for tr in t.findall(HP + "tr"):
+        for tc in tr.findall(HP + "tc"):
+            ad = tc.find(HP + "cellAddr")
+            r0 = int(ad.get("rowAddr"))
+            r1 = r0 + int(tc.find(HP + "cellSpan").get("rowSpan")) - 1
+            m = tc.find(HP + "cellMargin") if tc.get("hasMargin") == "1" else im
+            pad = int(m.get("top")) + int(m.get("bottom"))
+            c = cell_content(doc, tc)
+            if c is None:
+                return None
+            ends.setdefault(r1, []).append((r0, max(int(tc.find(HP + "cellSz").get("height")), max(u, pad), pad + c)))
+    tops = [cs]
+    for r in range(rows):
+        nxt = tops[r] + u
+        for r0, need in ends.get(r, []):
+            nxt = max(nxt, tops[r0] + need + cs)
+        tops.append(nxt)
+    return tops
+
+
 def cell_lines(doc, tc):
     """칸의 줄을 (줄 높이, 뒤 간격, 앞 문단 위 간격) 목록으로. 개체가 든 칸은 None"""
     out = []
@@ -340,9 +367,34 @@ def cell_lines(doc, tc):
         segs = lines(p)
         if not segs:
             return None
+        # 칸 안 위아래 개체는 앵커 앞에 흐름 단위로 놓는다. 표는 행 단위로 잘리고 그림은 통째다
+        floats = [o for o in objects(p) if o.find(HP + "pos").get("treatAsChar") == "0"]
+        if any(o.get("textWrap") != "TOP_AND_BOTTOM" or o.find(HP + "pos").get("vertRelTo") != "PARA" for o in floats):
+            return None
+        for o in floats:
+            oa, ob = outer(o)
+            if o.tag == HP + "tbl":
+                rows = {}
+                for tc in o.iter(HP + "tc"):
+                    if tc.getparent().getparent() is not o:
+                        continue
+                    ad = tc.find(HP + "cellAddr")
+                    rows.setdefault(int(ad.get("rowAddr")), 0)
+                h = table_height(doc, o)
+                if h is None:
+                    return None
+                # 행 위치를 표 높이 계산과 같은 방식으로 얻는다
+                tops = table_row_tops(doc, o)
+                if tops is None:
+                    return None
+                units = [tops[i + 1] - tops[i] for i in range(len(tops) - 1)]
+                for i, u in enumerate(units):
+                    out.append((u + (oa if i == 0 else 0) + (ob if i == len(units) - 1 else 0), 0, 0))
+            else:
+                out.append((obj_height(doc, o) + oa + ob, 0, 0))
         for i, sg in enumerate(segs):
-            if any(o.find(HP + "pos").get("treatAsChar") == "0" for o in objects(p)):
-                return None
+            if floats and i == 0 and not has_text(p):
+                continue
             out.append(
                 (
                     line_height(doc, p, i),

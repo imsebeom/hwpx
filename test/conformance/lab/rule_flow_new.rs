@@ -231,12 +231,34 @@ fn cell_lines(doc: &Document, c: &Cell) -> Option<Vec<CellLine>> {
         if p.line_segs.is_empty() {
             return None;
         }
-        // 떠 있는 개체가 든 칸은 줄 단위로 자르지 않는다
-        if p.controls.iter().any(|x| object_common(x).is_some_and(|m| !m.treat_as_char)) {
-            return None;
+        // 칸 안 위아래 개체는 앵커 앞에 흐름 단위로 놓는다. 표는 행 단위로 잘리고 그림은 통째다
+        let mut floats = false;
+        for x in &p.controls {
+            let Some(m) = object_common(x) else { continue };
+            if m.treat_as_char {
+                continue;
+            }
+            if !matches!(m.text_wrap, TextWrap::TopAndBottom) || !matches!(m.vert_rel_to, VertRelTo::Para) {
+                return None;
+            }
+            floats = true;
+            if let Control::Table(t) = x {
+                let (oa, ob) = (t.outer_margin_top as i32, t.outer_margin_bottom as i32);
+                let rows = row_heights(doc, t)?;
+                let cs = t.cell_spacing as i32;
+                let last = rows.len().saturating_sub(1);
+                for (i, h) in rows.iter().enumerate() {
+                    out.push((h + cs + if i == 0 { oa } else { 0 } + if i == last { ob } else { 0 }, 0, 0));
+                }
+            } else {
+                out.push((m.height as i32 + m.margin.top as i32 + m.margin.bottom as i32, 0, 0));
+            }
         }
         let n = p.line_segs.len();
         for i in 0..n {
+            if floats && i == 0 && !has_text(p) {
+                continue;
+            }
             out.push((
                 line_height(doc, p, i)?,
                 p.line_segs[i].line_spacing + if i == n - 1 { next } else { 0 },
@@ -736,7 +758,9 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                         }
                         if x[0] > 0 {
                             f.tops.push((pi, ci, f.page, top + a + top_cap));
-                            if let Some((_, d)) = split_table_frags(doc, t, bh - 1 - top - a - b, bh - 1 - a - b) {
+                            // 칸 안에 떠 있는 개체가 있으면 엔진 칸 줄 단위와 달라 조각은 옛 경로에 맡긴다
+                            let cell_float = t.cells.iter().any(|k| k.paragraphs.iter().any(|q| q.controls.iter().any(|y| object_common(y).is_some_and(|m| !m.treat_as_char))));
+                            if let (false, Some((_, d))) = (cell_float, split_table_frags(doc, t, bh - 1 - top - a - b, bh - 1 - a - b)) {
                                 SPLITS.with(|v| v.borrow_mut().push((pi, ci, f.page - 1, a, b, x[x.len() - 1], d)));
                             }
                         }
