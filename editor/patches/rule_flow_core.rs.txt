@@ -730,6 +730,10 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                         f.tops.push((pi, ci, f.page, top + a + top_cap));
                     }
                     Some(x) => {
+                        // 쪽보다 큰 조각은 규칙이 줄로 자르지 못한 행이다(칸 안 떠 있는 개체 등). 이 뒤 위치를 알 수 없다
+                        if x.iter().any(|&h| h > bh - 1 - a - b) {
+                            return None;
+                        }
                         if x[0] > 0 {
                             f.tops.push((pi, ci, f.page, top + a + top_cap));
                             if let Some((_, d)) = split_table_frags(doc, t, bh - 1 - top - a - b, bh - 1 - a - b) {

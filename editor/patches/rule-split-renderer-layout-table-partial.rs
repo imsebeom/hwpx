@@ -20,7 +20,7 @@ let table_y = match table.rule_top {
                 || cut_units.is_some_and(|(start_unit, _)| start_unit > 0)
                 || line_ranges.as_ref().is_some_and(|ranges| ranges.iter().any(|&(s, _)| s != 0));
             // 잘린 자리의 문단에 표가 있으면 그 표도 나뉘어 띠를 채우므로 위부터 흐른다
-            let cell_has_object = line_ranges.as_ref().is_some_and(|ranges| {
+            let cell_has_object = !probe_windowed && line_ranges.as_ref().is_some_and(|ranges| {
                 ranges.iter().enumerate().any(|(i, &(_, e))| {
                     let total = composed_store.eager_slice().get(i).map_or(0, |c| c.lines.len());
                     e < total && cell.paragraphs.get(i).is_some_and(|q| q.controls.iter().any(|k| matches!(k, Control::Table(_))))
