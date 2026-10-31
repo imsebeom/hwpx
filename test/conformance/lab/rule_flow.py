@@ -65,6 +65,15 @@ def obj_height(doc, e):
     return int(e.find(HP + "sz").get("height"))
 
 
+def caption_extra(doc, e):
+    """위아래 캡션이 더하는 높이: 캡션 내용(마지막 줄 뒤 간격 제외) + 간격. 왼쪽, 오른쪽은 높이에 안 들어간다"""
+    c = e.find(HP + "caption")
+    if c is None or c.get("side", "BOTTOM") not in ("TOP", "BOTTOM"):
+        return 0
+    h = stack(doc, c.find(HP + "subList").findall(HP + "p"))
+    return (h or 0) + int(c.get("gap", 0))
+
+
 def outer(e):
     om = e.find(HP + "outMargin")
     return (int(om.get("top")), int(om.get("bottom"))) if om is not None else (0, 0)
@@ -82,7 +91,7 @@ def line_height(doc, p, seg_idx):
     if tacs and seg_idx < len(tacs) and len(lines(p)) == len(tacs):
         t = tacs[seg_idx]
         a, b = outer(t)
-        return obj_height(doc, t) + a + b
+        return obj_height(doc, t) + a + b + caption_extra(doc, t)
     return th
 
 

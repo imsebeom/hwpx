@@ -369,6 +369,8 @@ def simulate(doc, sec):
             for o in tb.get(i, []):
                 P = o.find(HP + "pos")
                 a, b = R.outer(o)
+                # 캡션은 개체 바깥 상자에 들어간다
+                b += R.caption_extra(doc, o)
                 off = max(R.sgn(P.get("vertOffset")), 0)
                 top = below(base + off, a + b + 1)
                 if o.tag == HP + "tbl":
@@ -390,7 +392,8 @@ def simulate(doc, sec):
                 cur = floats[-1][1] if i else 0
                 pushed = True
                 if i == 0:
-                    y = floats[-1][1]
+                    # 앵커 줄은 앞쪽에 남았다. 새 쪽 커서는 맨 위이고 다음 줄은 조각 바닥에 비킨다(위 간격이 묻힌다)
+                    y = 0
                     break
             if not (i == 0 and empty and tb.get(0)):
                 cur = below(cur, heights[i])
