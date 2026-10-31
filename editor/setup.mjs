@@ -905,6 +905,14 @@ const RUST_PATCHES = [
     ['rule-split-document-core-queries-rendering', 'src/document_core/queries/rendering.rs'],
     ['rule-split-renderer-typeset', 'src/renderer/typeset.rs'],
     ['rule-split-renderer-layout-table-partial', 'src/renderer/layout/table_partial.rs'],
+    ['rule-lines-model-paragraph', 'src/model/paragraph.rs'],
+    ['rule-lines-diagnostics-ir-field-sweep', 'src/diagnostics/ir_field_sweep.rs'],
+    ['rule-lines-document-core-queries-rendering', 'src/document_core/queries/rendering.rs'],
+    ['rule-pages-document-core-queries-rendering', 'src/document_core/queries/rendering.rs'],
+    ['rule-pages-renderer-typeset', 'src/renderer/typeset.rs'],
+    ['rule-saved-model-paragraph', 'src/model/paragraph.rs'],
+    ['rule-saved-diagnostics-ir-field-sweep', 'src/diagnostics/ir_field_sweep.rs'],
+    ['rule-saved-parser-hwpx-section', 'src/parser/hwpx/section.rs'],
   ].flatMap(([id, file]) => {
     const blocks = fs.readFileSync(path.join(HERE, 'patches', `${id}.rs`), 'utf8').replace(/\r\n/g, '\n')
       .replace(/^\/\/ ==== find ====\n/, '').split('\n// ==== next ====\n').map((b) => b.split('\n// ==== replace ====\n'));

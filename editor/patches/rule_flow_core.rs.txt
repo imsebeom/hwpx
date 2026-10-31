@@ -21,9 +21,10 @@ fn para_spacing(doc: &Document, p: &Paragraph) -> (i32, i32) {
 
 /// 줄 목록. 어울림 개체 옆 조각은 줄 첫 조각(비트 17)만 센다
 fn lines(p: &Paragraph) -> Vec<&crate::model::paragraph::LineSeg> {
-    let v: Vec<_> = p.line_segs.iter().filter(|s| s.tag & (1 << 17) != 0).collect();
+    let src = if p.line_segs.is_empty() { &p.rule_lines } else { &p.line_segs };
+    let v: Vec<_> = src.iter().filter(|s| s.tag & (1 << 17) != 0).collect();
     if v.is_empty() {
-        p.line_segs.iter().collect()
+        src.iter().collect()
     } else {
         v
     }
@@ -93,6 +94,39 @@ fn caption_extra(doc: &Document, t: &Table) -> i32 {
 }
 
 /// 줄 높이: 글자처럼 취급 표만 든 줄은 표 + 바깥 여백 + 캡션, 그 밖은 저장 글자 높이
+/// 그 줄 모든 글자(문단 끝 포함) 크기의 최대
+fn line_char_size(doc: &Document, p: &Paragraph, i: usize) -> i32 {
+    let v = lines(p);
+    let start = v[i].text_start;
+    let end = v.get(i + 1).map_or(u32::MAX, |s| s.text_start);
+    let mut size = 0;
+    for (k, r) in p.char_shapes.iter().enumerate() {
+        let next = p.char_shapes.get(k + 1).map_or(u32::MAX, |x| x.start_pos);
+        if r.start_pos < end && next > start {
+            if let Some(c) = doc.doc_info.char_shapes.get(r.char_shape_id as usize) {
+                size = size.max(c.base_size);
+            }
+        }
+    }
+    size
+}
+
+/// 줄 뒤 간격. 비율은 글자 크기로 낸다: 4 x MulDiv(크기 / 4, 비율 - 100, 100)
+fn line_gap(doc: &Document, p: &Paragraph, i: usize) -> i32 {
+    use crate::model::style::LineSpacingType;
+    let v = lines(p);
+    if p.line_segs_saved {
+        return v[i].line_spacing;
+    }
+    let size = line_char_size(doc, p, i);
+    match doc.doc_info.para_shapes.get(p.para_shape_id as usize) {
+        Some(ps) if size > 0 && matches!(ps.line_spacing_type, LineSpacingType::Percent) => {
+            4 * (((size / 4) as i64 * (ps.line_spacing - 100) as i64 + 50) / 100) as i32
+        }
+        _ => v[i].line_spacing,
+    }
+}
+
 fn line_height(doc: &Document, p: &Paragraph, i: usize) -> Option<i32> {
     let tacs: Vec<&Table> = p
         .controls
@@ -120,7 +154,23 @@ fn line_height(doc: &Document, p: &Paragraph, i: usize) -> Option<i32> {
             .max(size),
         );
     }
-    Some(lines(p)[i].text_height)
+    // 글자처럼 취급 개체가 든 줄은 개체 높이가 들어가므로 저장 또는 엔진 값을 쓴다
+    let v = lines(p);
+    // 저장 줄은 그 값을 쓴다. 식은 엔진이 만든 줄에만 쓴다
+    if p.line_segs_saved {
+        return Some(v[i].text_height);
+    }
+    // 글꼴 줄 높이 문단은 글꼴 지표로 재므로 엔진 값을 쓴다
+    if doc.doc_info.para_shapes.get(p.para_shape_id as usize).is_some_and(|s| s.attr1 & (1 << 22) != 0) {
+        return Some(v[i].text_height);
+    }
+    let has_object = control_lines(p).iter().zip(&p.controls).any(|(&l, c)| l == i && object_common(c).is_some_and(|m| m.treat_as_char));
+    let size = line_char_size(doc, p, i);
+    if has_object || size == 0 {
+        Some(v[i].text_height.max(size))
+    } else {
+        Some(size)
+    }
 }
 
 /// 문단을 위에서부터 쌓아 내용 바닥을 낸다. 마지막 줄 뒤 간격은 넣지 않는다. 줄 배치가 없으면 None
@@ -177,7 +227,7 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
                 }
             }
             bottom = bottom.max(top + h);
-            y = top + h + lines(p)[i].line_spacing;
+            y = top + h + line_gap(doc, p, i);
         }
         y += next;
     }
@@ -293,7 +343,7 @@ fn para_lines(doc: &Document, p: &Paragraph) -> Option<Vec<CellLine>> {
         }
         out.push((
             line_height(doc, p, i)?,
-            lines(p)[i].line_spacing + if i == n - 1 { next } else { 0 },
+            line_gap(doc, p, i) + if i == n - 1 { next } else { 0 },
             if i == 0 { prev } else { 0 },
         ));
     }
@@ -908,6 +958,11 @@ fn object_box(doc: &Document, c: &Control, cm: &CommonObjAttr) -> (i32, i32) {
 
 /// 문서 구역을 규칙으로 쌓는다. 반환: (쪽 수, 문단마다 (쪽, 첫 줄 위치)). 줄 배치 없는 문단이 있으면 None
 pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>, Vec<RuleTop>)> {
+    simulate_full(doc, sec).map(|x| (x.0, x.1, x.2))
+}
+
+/// 위에 더해 문단 줄마다 놓인 쪽을 낸다
+fn simulate_full(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>, Vec<RuleTop>, Vec<Vec<u32>>)> {
     let pd = &sec.section_def.page_def;
     let paper_h = if pd.landscape { pd.width } else { pd.height } as i32;
     let bh = paper_h - (pd.margin_top + pd.margin_bottom + pd.margin_header + pd.margin_footer) as i32;
@@ -924,6 +979,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
     let mut hidden: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
     let no_adjust = no_adjust_anchor(doc);
     let mut out = Vec::with_capacity(sec.paragraphs.len());
+    let mut line_pages: Vec<Vec<u32>> = Vec::with_capacity(sec.paragraphs.len());
     let ps = &sec.paragraphs;
     for (pi, p) in ps.iter().enumerate() {
         let (prev, next) = para_spacing(doc, p);
@@ -968,13 +1024,14 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                 break;
             }
             fit += 1;
-            cur += heights[i] + lines(p)[i].line_spacing;
+            cur += heights[i] + line_gap(doc, p, i);
         }
         let at_top = f.y == 0 && f.floats.is_empty();
         // 빈 줄 감추기: 안 들어가는 완전히 빈 문단은 쪽마다 둘까지 높이 0 으로 그 쪽에 남는다
         if sec.section_def.hide_empty_line && fit == 0 && !at_top && strict_empty(p) && hidden.get(&f.page).copied().unwrap_or(0) < 2 {
             *hidden.entry(f.page).or_insert(0) += 1;
             out.push((f.page, f.y + prev));
+            line_pages.push(vec![f.page]);
             continue;
         }
         let mut move_all = false;
@@ -1000,7 +1057,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                 }
                 c2 += pq;
                 for k in 0..lines(q).len() {
-                    c2 += line_height(doc, q, k)? + lines(q)[k].line_spacing;
+                    c2 += line_height(doc, q, k)? + line_gap(doc, q, k);
                 }
                 c2 += nq;
             }
@@ -1050,6 +1107,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
             }
         }
         out.push((f.page, ty));
+        let mut this_lines: Vec<u32> = Vec::with_capacity(n);
         let has_tac = p.controls.iter().any(|c| object_common(c).is_some_and(|m| m.treat_as_char));
         let mut cur = ty;
         let mut whole_moved = false;
@@ -1151,6 +1209,9 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                         f.floats = vec![(0, st + a + x[x.len() - 1] + b)];
                         fragmented = true;
                         after_split = true;
+                        if x[0] == 0 {
+                            f.tops.push((pi, ci, f.page + 1 - x.len() as u32 + 1, a + top_cap));
+                        }
                     }
                 }
             }
@@ -1168,6 +1229,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                     // 앵커 줄은 앞쪽에 남았다. 새 쪽 커서는 맨 위이고 다음 줄은 조각 바닥에 비킨다
                     f.y = 0;
                     whole_moved = n == 1;
+                    this_lines.resize(n, out[pi].0);
                     break;
                 }
             }
@@ -1198,17 +1260,19 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                     }
                 }
             }
+            this_lines.push(f.page);
             f.note_used = cost(f.note_used, &notes[i]);
-            f.y = cur + heights[i] + lines(p)[i].line_spacing;
+            f.y = cur + heights[i] + line_gap(doc, p, i);
             cur = f.y;
         }
+        line_pages.push(this_lines);
         if whole_moved {
             continue;
         }
         f.y += next;
     }
     let tops = std::mem::take(&mut f.tops);
-    Some((f.page, out, tops))
+    Some((f.page, out, tops, line_pages))
 }
 
 /// 행마다 높이(칸 간격 제외). 위에서부터 확정한다
@@ -1280,7 +1344,7 @@ pub fn fill_rule_rows(doc: &mut Document) {
 pub fn fill_rule_split(doc: &mut Document) {
     for si in 0..doc.sections.len() {
         SPLITS.with(|v| v.borrow_mut().clear());
-        let done = simulate_section(doc, &doc.sections[si]).is_some();
+        let done = all_lines_saved(&doc.sections[si].paragraphs) && simulate_section(doc, &doc.sections[si]).is_some();
         let got = SPLITS.with(|v| std::mem::take(&mut *v.borrow_mut()));
         for p in &mut doc.sections[si].paragraphs {
             p.rule_split.clear();
@@ -1292,3 +1356,105 @@ pub fn fill_rule_split(doc: &mut Document) {
         }
     }
 }
+
+/// 문단과 칸 안 문단의 줄이 모두 파일에 저장된 줄인가.
+/// 임시 경계: 엔진 줄 나누기가 한/글과 같아지기 전까지 엔진이 만든 줄이 섞인 구역의 쪽은 옛 조판이 정한다
+fn all_lines_saved(ps: &[Paragraph]) -> bool {
+    ps.iter().all(|p| {
+        p.line_segs_saved
+            && p.controls.iter().all(|c| match c {
+                Control::Table(t) => t.cells.iter().all(|k| all_lines_saved(&k.paragraphs)),
+                _ => true,
+            })
+    })
+}
+
+/// 옛 조판의 항목을 규칙이 정한 쪽으로 옮긴다. 항목(그리기 정보)은 그대로 쓴다
+pub fn rebucket_pages(doc: &Document, sec: &Section, result: &mut crate::renderer::pagination::PaginationResult) {
+    use crate::renderer::pagination::{FootnoteSource, PageItem};
+    if result.pages.is_empty()
+        || !all_lines_saved(&sec.paragraphs)
+        || !result.endnotes.is_empty()
+        || result.pages.iter().any(|p| p.column_contents.len() != 1 || p.column_contents[0].zone_layout.is_some())
+    {
+        return;
+    }
+    let Some((page_count, _, tops, line_pages)) = simulate_full(doc, sec) else { return };
+    let table_page = |pi: usize, ci: usize| tops.iter().find(|t| t.0 == pi && t.1 == ci).map(|t| t.2);
+    let para_page = |pi: usize| line_pages.get(pi).and_then(|v| v.first().copied());
+    let mut buckets: Vec<Vec<PageItem>> = vec![Vec::new(); page_count as usize];
+    let mut put = |b: &mut Vec<Vec<PageItem>>, page: u32, item: PageItem| {
+        let i = (page.max(1) as usize - 1).min(page_count as usize - 1);
+        b[i].push(item);
+    };
+    let mut seen_para = std::collections::HashSet::new();
+    let mut frag_no: std::collections::HashMap<(usize, usize), u32> = std::collections::HashMap::new();
+    let mut footnotes = vec![Vec::new(); page_count as usize];
+    for page in &result.pages {
+        for col in &page.column_contents {
+            for item in &col.items {
+                match item {
+                    PageItem::FullParagraph { para_index } | PageItem::PartialParagraph { para_index, .. } => {
+                        if !seen_para.insert(*para_index) {
+                            continue;
+                        }
+                        let Some(pages) = line_pages.get(*para_index) else { continue };
+                        if pages.first() == pages.last() {
+                            put(&mut buckets, pages.first().copied().unwrap_or(1), PageItem::FullParagraph { para_index: *para_index });
+                        } else {
+                            let mut a = 0;
+                            while a < pages.len() {
+                                let mut e = a + 1;
+                                while e < pages.len() && pages[e] == pages[a] {
+                                    e += 1;
+                                }
+                                put(&mut buckets, pages[a], PageItem::PartialParagraph { para_index: *para_index, start_line: a, end_line: e });
+                                a = e;
+                            }
+                        }
+                    }
+                    PageItem::Table { para_index, control_index } => {
+                        let pg = table_page(*para_index, *control_index).or(para_page(*para_index)).unwrap_or(1);
+                        put(&mut buckets, pg, item.clone());
+                    }
+                    PageItem::PartialTable { para_index, control_index, .. } => {
+                        let k = frag_no.entry((*para_index, *control_index)).or_insert(0);
+                        let pg = table_page(*para_index, *control_index).or(para_page(*para_index)).unwrap_or(1) + *k;
+                        *k += 1;
+                        put(&mut buckets, pg, item.clone());
+                    }
+                    PageItem::Shape { para_index, .. } => {
+                        put(&mut buckets, para_page(*para_index).unwrap_or(1), item.clone());
+                    }
+                    other => put(&mut buckets, page_count, other.clone()),
+                }
+            }
+        }
+        for n in &page.footnotes {
+            let (pi, _) = match &n.source {
+                FootnoteSource::Body { para_index, control_index } => (*para_index, *control_index),
+                FootnoteSource::TableCell { para_index, table_control_index, .. } => (*para_index, *table_control_index),
+                #[allow(unreachable_patterns)]
+                _ => (usize::MAX, 0),
+            };
+            let pg = para_page(pi).unwrap_or(page.page_index + 1 - result.pages[0].page_index);
+            footnotes[(pg.max(1) as usize - 1).min(page_count as usize - 1)].push(n.clone());
+        }
+    }
+    let _ = doc;
+    let first_index = result.pages[0].page_index;
+    let first_number = result.pages[0].page_number;
+    let mut new_pages = Vec::with_capacity(page_count as usize);
+    for (i, items) in buckets.into_iter().enumerate() {
+        let mut pg = result.pages[i.min(result.pages.len() - 1)].clone();
+        if i >= result.pages.len() {
+            pg.page_index = first_index + i as u32;
+            pg.page_number = first_number + i as u32;
+        }
+        pg.column_contents[0].items = items;
+        pg.footnotes = std::mem::take(&mut footnotes[i]);
+        new_pages.push(pg);
+    }
+    result.pages = new_pages;
+}
+
