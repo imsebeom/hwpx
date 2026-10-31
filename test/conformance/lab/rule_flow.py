@@ -37,6 +37,10 @@ class Doc:
                 else {}
             )
             self.para[pp.get("id")] = (d.get("prev", 0), d.get("next", 0))
+        self.brk = {}
+        for pp in etree.fromstring(z.read("Contents/header.xml")).iter(HH + "paraPr"):
+            b = pp.find(HH + "breakSetting")
+            self.brk[pp.get("id")] = dict(b.attrib) if b is not None else {}
         self.sections = [
             etree.fromstring(z.read(n))
             for n in sorted(z.namelist())
@@ -111,7 +115,8 @@ def stack(doc, paras):
         segs = lines(p)
         if not segs:
             return None
-        anchor = y + prev
+        # 개체 기준은 문단 위 간격을 뺀 자리다
+        anchor = y
         empty_anchor = not has_text(p)
         for o in objects(p):
             P = o.find(HP + "pos")

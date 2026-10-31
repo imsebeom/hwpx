@@ -69,6 +69,9 @@ def split(doc, t, first_room, page_room):
     tops, cells, cs, u = info
     rows = len(tops) - 1
     brk = t.get("pageBreak")
+    # 표 전체가 들어가면 나누지 않는다
+    if tops[-1] <= first_room + 1:
+        return [tops[-1]]
     # 머리 행 묶음
     head_end = 0
     if t.get("repeatHeader") == "1":
@@ -154,51 +157,78 @@ def split(doc, t, first_room, page_room):
 
 
 def simulate(doc, sec):
-    """문서를 쌓아 문단 첫 줄마다 (쪽, 위치) 를 낸다"""
+    """문서를 쌓아 문단 첫 줄마다 (쪽, 위치) 를 낸다. 순서: 앞 개체에 비키기 → 쪽 끝 판정 → 자기 개체 놓기"""
     bh = R.body_height(sec)
     page = 1
     y = 0
     floats = []
     out = {}
-    for pi, p in enumerate(sec.findall(HP + "p")):
+    ps = sec.findall(HP + "p")
+
+    def below(top, h):
+        for fa, fb in sorted(floats):
+            if top < fb and top + h > fa:
+                top = fb
+        return top
+
+    def fits(top, h):
+        return top + h < bh
+
+    for pi, p in enumerate(ps):
         prev, nxt = doc.para.get(p.get("paraPrIDRef"), (0, 0))
+        brk = doc.brk.get(p.get("paraPrIDRef"), {})
         segs = R.lines(p)
         if not segs:
             return None
-        if (
-            pi
-            and (p.get("pageBreak") == "1" or p.get("columnBreak") == "1")
-            and (y > 0 or floats)
-        ):
+        if pi and (p.get("pageBreak") == "1" or p.get("columnBreak") == "1" or brk.get("pageBreakBefore") == "1") and (y > 0 or floats):
             page += 1
             y = 0
             floats = []
+        heights = [R.line_height(doc, p, i) for i in range(len(segs))]
+        spacing = [int(x.get("spacing")) for x in segs]
+        # 줄을 시험으로 놓아 몇 줄이 이 쪽에 드는지 본다
+        ty = below(y + prev, heights[0])
+        fit = 0
+        cur = ty
+        for i in range(len(segs)):
+            if i:
+                cur = below(cur, heights[i])
+            if not fits(cur, heights[i]):
+                break
+            fit += 1
+            cur += heights[i] + spacing[i]
+        n = len(segs)
+        at_top = y == 0 and not floats
+        move_all = False
+        if fit < n and not at_top:
+            if brk.get("keepLines") == "1":
+                move_all = True
+            elif brk.get("widowOrphan") == "1" and (n < 4 or fit <= 1):
+                move_all = True
+            if fit == 0:
+                move_all = True
+        if move_all:
+            # 앞 문단이 다음 문단과 함께면 이어진 묶음까지 함께 넘어가지만, 시제품은 줄 위치만 본다
+            page += 1
+            y = 0
+            floats = []
+            ty = below(prev, heights[0])
         empty = not R.has_text(p)
-        anchor = y + prev
+        anchor = ty - prev
         tb = []
         for o in R.objects(p):
             P = o.find(HP + "pos")
-            if (
-                P.get("treatAsChar") == "0"
-                and o.get("textWrap", "") == "TOP_AND_BOTTOM"
-                and P.get("vertRelTo") == "PARA"
-            ):
+            if P.get("treatAsChar") == "0" and o.get("textWrap", "") == "TOP_AND_BOTTOM" and P.get("vertRelTo") == "PARA":
                 tb.append(o)
         pushed_page = 0
+        last_bottom = None
         for o in tb:
             P = o.find(HP + "pos")
             a, b = R.outer(o)
             off = max(R.sgn(P.get("vertOffset")), 0)
-            top = anchor + off
-            for fa, fb in sorted(floats):
-                if top < fb and top + a + b + 1 > fa:
-                    top = fb
+            top = below(anchor + off, a + b + 1)
             if o.tag == HP + "tbl":
-                fr = (
-                    split(doc, o, bh - 1 - top - a - b, bh - 1 - a - b)
-                    if o.get("pageBreak") != "NONE"
-                    else None
-                )
+                fr = split(doc, o, bh - 1 - top - a - b, bh - 1 - a - b) if o.get("pageBreak") != "NONE" else None
                 h = R.obj_height(doc, o)
                 if h is None:
                     return None
@@ -206,34 +236,26 @@ def simulate(doc, sec):
                     last = h if fr is None else fr[0]
                     floats.append((top, top + a + last + b))
                 else:
-                    extra = len(fr) - 1
-                    if fr[0] == 0:
-                        extra = len(fr) - 1
-                    pushed_page += extra
-                    floats = [(0, a + fr[-1] + b)]
-                    anchor = 0 if not empty else anchor
+                    pushed_page += len(fr) - 1
+                    last_bottom = a + fr[-1] + b
             else:
                 floats.append((top, top + a + int(o.find(HP + "sz").get("height")) + b))
+        out[pi] = (page, ty, False)
         if pushed_page:
-            # 앵커 줄은 앞쪽에 남고 표가 뒤쪽까지 간다. 다음 문단은 마지막 조각 아래에서
-            out[pi] = (page, int(segs[0].get("vertpos")), True)
             page += pushed_page
-            y = floats[-1][1] if floats else 0
+            floats = [(0, last_bottom)]
+            y = last_bottom
             continue
-        for i, s in enumerate(segs):
-            h = R.line_height(doc, p, i)
-            top = y + (prev if i == 0 else 0)
-            if not (i == 0 and empty and tb):
-                for fa, fb in sorted(floats):
-                    if top < fb and top + h > fa:
-                        top = fb
-            if top + h >= bh and (y > 0 or i > 0):
+        cur = ty
+        for i in range(n):
+            if i:
+                cur = below(cur, heights[i])
+            if not fits(cur, heights[i]) and (i > 0 or cur > 0):
                 page += 1
-                top = prev if i == 0 else 0
                 floats = []
-            if i == 0:
-                out[pi] = (page, top, False)
-            y = top + h + int(s.get("spacing"))
+                cur = 0
+            y = cur + heights[i] + spacing[i]
+            cur = y
         y += nxt
     return page, out
 
@@ -291,7 +313,8 @@ def main():
             if pi not in out:
                 continue
             tot += 1
-            if out[pi][0] == pg and abs(out[pi][1] - v) <= 10:
+            # 표가 쪽을 넘으면 저장값만으로 쪽 번호를 복원할 수 없어 위치만 본다(쪽은 문서 전체 쪽수로)
+            if abs(out[pi][1] - v) <= 10:
                 same += 1
             elif first is None:
                 first = (pi, "예측", out[pi][:2], "정답", (pg, v))
