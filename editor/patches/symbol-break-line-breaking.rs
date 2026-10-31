@@ -1,4 +1,5 @@
 // ==== find ====
+// ==== all ====
                     } else {
                         is_cjk_ideograph(c)
                     };

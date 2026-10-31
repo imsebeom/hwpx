@@ -930,12 +930,18 @@ if (hasRust && (RUST_PATCHES.some((p) => !builtIds.includes(p.id)) || !builtIds.
   for (const p of RUST_PATCHES) {
     const f = path.join(RHWP, p.file);
     let src = fs.readFileSync(f, 'utf8');
-    if (src.replace(/\r\n/g, '\n').includes(p.done)) continue;
+    // 이미 빌드한 소스는 표지로 본다. 처음 적용할 때는 표지가 다른 패치 주석에 있을 수 있어 첫 조각 전체로 본다
+    const plain = src.replace(/\r\n/g, '\n');
+    if (builtIds.includes(p.id) || !p.blocks ? plain.includes(p.done) : plain.includes(p.blocks[0].replace)) continue;
     const eol = (s) => (src.includes('\r\n') ? s.replace(/\r?\n/g, '\r\n') : s);   // 태그 판 소스는 CRLF 다
     if (p.blocks) {
       for (const [i, b] of p.blocks.entries()) {
-        if (src.split(eol(b.find)).length !== 2) throw new Error(`${p.file} 에서 패치 자리(${p.id} 조각 ${i + 1})를 하나로 못 찾았다 — rhwp 버전이 바뀌었거나 옛 패치가 남았다면 --clean`);
-        src = src.replace(eol(b.find), () => eol(b.replace));
+        // 찾을 글 앞에 「// ==== all ====」 이 있으면 나오는 곳을 모두 바꾼다
+        const all = b.find.startsWith('// ==== all ====\n');
+        const find = all ? b.find.slice('// ==== all ====\n'.length) : b.find;
+        const count = src.split(eol(find)).length - 1;
+        if (all ? count < 1 : count !== 1) throw new Error(`${p.file} 에서 패치 자리(${p.id} 조각 ${i + 1})를 하나로 못 찾았다 — rhwp 버전이 바뀌었거나 옛 패치가 남았다면 --clean`);
+        src = all ? src.split(eol(find)).join(eol(b.replace)) : src.replace(eol(find), () => eol(b.replace));
       }
       fs.writeFileSync(f, src);
       continue;
