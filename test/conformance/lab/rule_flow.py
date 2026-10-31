@@ -1,0 +1,321 @@
+"""규칙만으로 표 높이와 문단 위치를 계산해 한/글 저장값과 비교한다. 예외 조건을 넣지 않는다.
+
+    python rule_flow.py [폴더] [--show N]
+
+저장값 가운데 입력으로 쓰는 것: 줄의 textheight, spacing, 줄 수(줄 나눔 결과), cellSz, 여백, 문단 간격.
+쓰지 않고 정답으로만 비교하는 것: vertpos, vertsize, 표 sz height.
+"""
+
+import glob
+import os
+import re
+import sys
+import zipfile
+from collections import Counter
+
+from lxml import etree
+
+sys.stdout.reconfigure(encoding="utf-8")
+HP = "{http://www.hancom.co.kr/hwpml/2011/paragraph}"
+HH = "{http://www.hancom.co.kr/hwpml/2011/head}"
+
+
+def sgn(v):
+    v = int(v)
+    return v - (1 << 32) if v >= 1 << 31 else v
+
+
+class Doc:
+    def __init__(self, path):
+        z = zipfile.ZipFile(path)
+        self.para = {}
+        for pp in etree.fromstring(z.read("Contents/header.xml")).iter(HH + "paraPr"):
+            m = next((e for e in pp.iter() if e.tag.endswith("margin")), None)
+            d = (
+                {c.tag.split("}")[1]: sgn(c.get("value", 0)) for c in m}
+                if m is not None
+                else {}
+            )
+            self.para[pp.get("id")] = (d.get("prev", 0), d.get("next", 0))
+        self.sections = [
+            etree.fromstring(z.read(n))
+            for n in sorted(z.namelist())
+            if re.match(r"Contents/section\d+\.xml", n)
+        ]
+
+
+def lines(p):
+    return p.findall(f"{HP}linesegarray/{HP}lineseg")
+
+
+def objects(p):
+    return [
+        e for r in p.findall(HP + "run") for e in r if e.find(HP + "pos") is not None
+    ]
+
+
+def obj_height(doc, e):
+    """개체 바깥 높이(여백 제외). 표는 다시 재고 나머지는 적힌 값"""
+    if e.tag == HP + "tbl":
+        return table_height(doc, e)
+    return int(e.find(HP + "sz").get("height"))
+
+
+def outer(e):
+    om = e.find(HP + "outMargin")
+    return (int(om.get("top")), int(om.get("bottom"))) if om is not None else (0, 0)
+
+
+def line_height(doc, p, seg_idx):
+    """줄 높이: 글자처럼 취급 표만 든 줄은 표 + 바깥 여백, 그 밖은 저장 textheight"""
+    seg = lines(p)[seg_idx]
+    tacs = [
+        o
+        for o in objects(p)
+        if o.find(HP + "pos").get("treatAsChar") == "1" and o.tag == HP + "tbl"
+    ]
+    th = int(seg.get("textheight"))
+    if tacs and seg_idx < len(tacs) and len(lines(p)) == len(tacs):
+        t = tacs[seg_idx]
+        a, b = outer(t)
+        return obj_height(doc, t) + a + b
+    return th
+
+
+def has_text(p):
+    """글이나 탭, 줄 바꿈이 하나라도 있는 문단(빈 앵커 판정용)"""
+    for r in p.findall(HP + "run"):
+        for t in r.findall(HP + "t"):
+            if len(t) or (t.text or ""):
+                return True
+    return False
+
+
+def stack(doc, paras):
+    """문단을 위에서부터 쌓는다. 위아래 배치 개체는 앵커 줄 기준에 놓고, 막힌 줄은 그 바닥으로 내린다.
+
+    반환: (내용 바닥, 마지막 줄 뒤 간격을 뺀 흐름 끝). 줄 배치가 없으면 None
+    """
+    y = 0
+    bottom = 0
+    floats = []
+
+    def below(top, h):
+        for a, b in sorted(floats):
+            if top < b and top + h > a:
+                top = b
+        return top
+
+    for p in paras:
+        prev, nxt = doc.para.get(p.get("paraPrIDRef"), (0, 0))
+        segs = lines(p)
+        if not segs:
+            return None
+        anchor = y + prev
+        empty_anchor = not has_text(p)
+        for o in objects(p):
+            P = o.find(HP + "pos")
+            if P.get("treatAsChar") != "0" or P.get("vertRelTo") != "PARA":
+                continue
+            a, b = outer(o)
+            h = obj_height(doc, o)
+            if h is None:
+                return None
+            if o.get("textWrap", "TOP_AND_BOTTOM") == "TOP_AND_BOTTOM" and P.get("flowWithText") == "1":
+                off = sgn(P.get("vertOffset"))
+                top = max(anchor + max(off, 0), 0)
+                top = below(top, a + h + b)
+                floats.append((top, top + a + h + b))
+                bottom = max(bottom, top + a + h + b)
+        for i, s in enumerate(segs):
+            h = line_height(doc, p, i)
+            if i == 0:
+                top = y + prev
+                if not (empty_anchor and floats):
+                    top = below(top, h)
+            else:
+                top = below(y, h)
+            bottom = max(bottom, top + h)
+            y = top + h + int(s.get("spacing"))
+        y += nxt
+    return bottom
+
+
+def cell_content(doc, tc):
+    """칸 내용 높이. 마지막 줄 뒤 간격은 넣지 않는다"""
+    return stack(doc, tc.find(HP + "subList").findall(HP + "p"))
+
+
+def table_height(doc, t):
+    """행을 위에서부터 하나씩 확정한다. 병합 칸의 모자란 몫은 그 칸이 끝나는 행에 붙는다"""
+    rows = int(t.get("rowCnt"))
+    cs = int(t.get("cellSpacing", 0))
+    im = t.find(HP + "inMargin")
+    u = 1 if t.get("noAdjust") == "1" else 100
+    ends = {}
+    for tr in t.findall(HP + "tr"):
+        for tc in tr.findall(HP + "tc"):
+            a = tc.find(HP + "cellAddr")
+            sp = tc.find(HP + "cellSpan")
+            r0 = int(a.get("rowAddr"))
+            r1 = r0 + int(sp.get("rowSpan")) - 1
+            if tc.get("hasMargin") == "1":
+                m = tc.find(HP + "cellMargin")
+                pad = int(m.get("top")) + int(m.get("bottom"))
+            else:
+                pad = int(im.get("top")) + int(im.get("bottom"))
+            c = cell_content(doc, tc)
+            if c is None:
+                return None
+            need = max(int(tc.find(HP + "cellSz").get("height")), max(u, pad), pad + c)
+            ends.setdefault(r1, []).append((r0, need))
+    tops = {0: cs}
+    y = cs
+    for r in range(rows):
+        nxt = y + u
+        for r0, need in ends.get(r, []):
+            nxt = max(nxt, tops[r0] + need + cs)
+        tops[r + 1] = nxt
+        y = nxt
+    return y
+
+
+def check_tables(files, show):
+    st = Counter()
+    bad = []
+    for f in files:
+        d = Doc(f)
+        for sec in d.sections:
+            for t in sec.iter(HP + "tbl"):
+                sz = int(t.find(HP + "sz").get("height"))
+                h = table_height(d, t)
+                st["표"] += 1
+                if h is None:
+                    st["줄 없음"] += 1
+                    continue
+                diff = h - sz
+                if abs(diff) <= 10:
+                    st["일치"] += 1
+                elif (
+                    h > sz
+                    and t.get("pageBreak") != "NONE"
+                    and t.find(HP + "pos").get("treatAsChar") == "0"
+                ):
+                    st["첫 조각일 수 있음"] += 1
+                else:
+                    st["다름"] += 1
+                    bad.append(
+                        (
+                            abs(diff),
+                            os.path.basename(f)[:4],
+                            diff,
+                            sz,
+                            t.get("rowCnt"),
+                            t.get("colCnt"),
+                            t.find(HP + "pos").get("treatAsChar"),
+                            t.get("pageBreak"),
+                        )
+                    )
+    print("표 높이", dict(st))
+    bad.sort(reverse=True)
+    hist = Counter()
+    for b in bad:
+        hist[min(b[0] // 100 * 100, 2000)] += 1
+    print("차이 분포(100 단위)", sorted(hist.items())[:12])
+    for b in bad[:show]:
+        print(" ", b)
+
+
+def body_height(sec):
+    pp = next(sec.iter(HP + "pagePr"))
+    m = pp.find(HP + "margin")
+    h = int(pp.get("height"))
+    if pp.get("landscape") == "NARROWLY":
+        h = int(pp.get("width"))
+    return h - sum(int(m.get(k)) for k in ("top", "bottom", "header", "footer"))
+
+
+def para_kind(doc, p):
+    ks = []
+    for o in objects(p):
+        P = o.find(HP + "pos")
+        tag = o.tag.split("}")[1]
+        ks.append(("글자처럼" if P.get("treatAsChar") == "1" else o.get("textWrap", "?")) + ":" + tag)
+    return "+".join(sorted(set(ks))) or ("글" if has_text(p) else "빈")
+
+
+def check_flow(files, show):
+    """문단마다 앞 문단 저장 위치에서 다음 위치를 예측한다(오차가 뒤로 번지지 않게)"""
+    st = Counter()
+    bad = Counter()
+    ex = {}
+    for f in files:
+        d = Doc(f)
+        for sec in d.sections:
+            bh = body_height(sec)
+            ps = sec.findall(HP + "p")
+            floats_bottom = 0
+            for a, c in zip(ps, ps[1:]):
+                sa, sc = lines(a), lines(c)
+                if not sa or not sc:
+                    st["줄 없음"] += 1
+                    continue
+                last = sa[-1]
+                pa = doc_para(d, a)
+                pc = doc_para(d, c)
+                i = len(sa) - 1
+                h = line_height(d, a, i)
+                end = int(last.get("vertpos")) + h + int(last.get("spacing")) + pa[1]
+                pred = end + pc[0]
+                # 앞 문단의 위아래 개체 바닥에 막히면 그 아래로
+                top0 = int(sa[0].get("vertpos"))
+                for o in objects(a):
+                    P = o.find(HP + "pos")
+                    if P.get("treatAsChar") == "0" and o.get("textWrap") == "TOP_AND_BOTTOM" and P.get("vertRelTo") == "PARA":
+                        oa, ob = outer(o)
+                        oh = obj_height(d, o)
+                        if oh is not None:
+                            pred = max(pred, top0 + max(sgn(P.get("vertOffset")), 0) + oa + oh + ob)
+                real = int(sc[0].get("vertpos"))
+                st["문단"] += 1
+                first_h = line_height(d, c, 0)
+                forced = c.get("pageBreak") == "1" or c.get("columnBreak") == "1"
+                will_break = forced or pred + first_h >= bh
+                # 쪽 넘김: 줄 위치가 예측보다 크게 앞으로 돌아갔다
+                if real < pred - 10 and real <= int(last.get("vertpos")):
+                    key = "쪽 넘김 맞음" if will_break else "쪽 넘김 예측 못함"
+                    st[key] += 1
+                    if not will_break:
+                        k = (para_kind(d, a), para_kind(d, c))
+                        bad[("넘김", *k)] += 1
+                        ex.setdefault(("넘김", *k), (os.path.basename(f)[:4], pred, real, first_h, bh))
+                elif abs(real - pred) <= 10:
+                    st["위치 맞음"] += 1
+                else:
+                    st["위치 다름"] += 1
+                    k = (para_kind(d, a), para_kind(d, c))
+                    bad[("위치", *k)] += 1
+                    ex.setdefault(("위치", *k), (os.path.basename(f)[:4], pred, real, real - pred))
+    print("문단 위치", dict(st))
+    for k, n in bad.most_common(show):
+        print(" ", n, k, ex[k])
+
+
+def doc_para(d, p):
+    return d.para.get(p.get("paraPrIDRef"), (0, 0))
+
+
+def main():
+    args = sys.argv[1:]
+    show = int(args[args.index("--show") + 1]) if "--show" in args else 15
+    folder = next((a for a in args if not a.startswith("--") and not a.isdigit()), None)
+    folder = folder or os.path.join(
+        os.path.dirname(__file__), "..", "out", "fresh", "rt"
+    )
+    files = sorted(glob.glob(os.path.join(folder, "*.hwpx")))
+    check_tables(files, 0)
+    check_flow(files, show)
+
+
+if __name__ == "__main__":
+    main()
