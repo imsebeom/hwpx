@@ -138,24 +138,20 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
         let mut empty_anchor = false;
         for c in &p.controls {
             let Some(cm) = object_common(c) else { continue };
-            if cm.treat_as_char
-                || !matches!(cm.vert_rel_to, VertRelTo::Para)
-                || !matches!(cm.text_wrap, TextWrap::TopAndBottom | TextWrap::Square)
-                || !cm.flow_with_text
-            {
+            if cm.treat_as_char || !matches!(cm.vert_rel_to, VertRelTo::Para) || !cm.flow_with_text {
                 continue;
             }
             let (a, b, h) = match c {
                 Control::Table(t) => (
                     t.outer_margin_top as i32,
-                    t.outer_margin_bottom as i32,
+                    t.outer_margin_bottom as i32 + caption_extra(doc, t),
                     table_height(doc, t)?,
                 ),
-                _ => (cm.margin.top as i32, cm.margin.bottom as i32, cm.height as i32),
+                _ => (cm.margin.top as i32, cm.margin.bottom as i32 + object_caption_extra(doc, c), cm.height as i32),
             };
             let mut top = (anchor + signed(cm.vertical_offset).max(0)).max(0);
-            // 어울림 개체는 줄을 막지 않아도 칸을 키운다
-            if matches!(cm.text_wrap, TextWrap::Square) {
+            // 위아래 아닌 개체는 줄을 막지 않아도 칸을 키운다
+            if !matches!(cm.text_wrap, TextWrap::TopAndBottom) {
                 bottom = bottom.max(top + a + h + b);
                 continue;
             }
@@ -261,57 +257,212 @@ type CellLine = (i32, i32, i32);
 
 pub use crate::model::paragraph::RuleFrag;
 
-struct RowCell {
-    col: u16,
-    pad: i32,
-    decl: i32,
-    rs: usize,
-    lines: Option<Vec<CellLine>>,
-    header: bool,
-}
-
-fn cell_lines(doc: &Document, c: &Cell) -> Option<Vec<CellLine>> {
+/// 문단 하나의 칸 흐름 단위. 위아래 개체는 앵커 앞에 놓는다. 표는 행 단위로 잘리고 그림은 통째다
+fn para_lines(doc: &Document, p: &Paragraph) -> Option<Vec<CellLine>> {
     let mut out = Vec::new();
-    for p in &c.paragraphs {
-        let (prev, next) = para_spacing(doc, p);
-        if lines(p).is_empty() {
+    let (prev, next) = para_spacing(doc, p);
+    if lines(p).is_empty() {
+        return None;
+    }
+    let mut floats = false;
+    for x in &p.controls {
+        let Some(m) = object_common(x) else { continue };
+        if m.treat_as_char {
+            continue;
+        }
+        if !matches!(m.text_wrap, TextWrap::TopAndBottom) || !matches!(m.vert_rel_to, VertRelTo::Para) {
             return None;
         }
-        // 칸 안 위아래 개체는 앵커 앞에 흐름 단위로 놓는다. 표는 행 단위로 잘리고 그림은 통째다
-        let mut floats = false;
-        for x in &p.controls {
-            let Some(m) = object_common(x) else { continue };
-            if m.treat_as_char {
-                continue;
+        floats = true;
+        if let Control::Table(t) = x {
+            let (oa, ob) = (t.outer_margin_top as i32, t.outer_margin_bottom as i32);
+            let rows = row_heights(doc, t)?;
+            let cs = t.cell_spacing as i32;
+            let last = rows.len().saturating_sub(1);
+            for (i, h) in rows.iter().enumerate() {
+                out.push((h + cs + if i == 0 { oa } else { 0 } + if i == last { ob } else { 0 }, 0, 0));
             }
-            if !matches!(m.text_wrap, TextWrap::TopAndBottom) || !matches!(m.vert_rel_to, VertRelTo::Para) {
-                return None;
-            }
-            floats = true;
-            if let Control::Table(t) = x {
-                let (oa, ob) = (t.outer_margin_top as i32, t.outer_margin_bottom as i32);
-                let rows = row_heights(doc, t)?;
-                let cs = t.cell_spacing as i32;
-                let last = rows.len().saturating_sub(1);
-                for (i, h) in rows.iter().enumerate() {
-                    out.push((h + cs + if i == 0 { oa } else { 0 } + if i == last { ob } else { 0 }, 0, 0));
-                }
-            } else {
-                out.push((m.height as i32 + m.margin.top as i32 + m.margin.bottom as i32, 0, 0));
-            }
-        }
-        let n = lines(p).len();
-        for i in 0..n {
-            if floats && i == 0 && !has_text(p) {
-                continue;
-            }
-            out.push((
-                line_height(doc, p, i)?,
-                lines(p)[i].line_spacing + if i == n - 1 { next } else { 0 },
-                if i == 0 { prev } else { 0 },
-            ));
+        } else {
+            out.push((m.height as i32 + m.margin.top as i32 + m.margin.bottom as i32, 0, 0));
         }
     }
+    let n = lines(p).len();
+    for i in 0..n {
+        if floats && i == 0 && !has_text(p) {
+            continue;
+        }
+        out.push((
+            line_height(doc, p, i)?,
+            lines(p)[i].line_spacing + if i == n - 1 { next } else { 0 },
+            if i == 0 { prev } else { 0 },
+        ));
+    }
+    Some(out)
+}
+
+/// 나누기 중인 칸
+struct FlowCell {
+    row: usize,
+    col: u16,
+    rs: usize,
+    pad: i32,
+    decl: i32,
+    min_h: i32,
+    header: bool,
+    /// 문단별 (줄들, 문단 모양 속성)
+    paras: Vec<(Vec<CellLine>, u32)>,
+    /// 다음에 놓을 문단과 줄
+    pi: usize,
+    li: usize,
+    /// 앞 조각들이 이 칸에 쓴 높이
+    used: i32,
+}
+
+impl FlowCell {
+    /// 지금까지 놓은 줄 수
+    fn consumed(&self) -> usize {
+        self.paras[..self.pi.min(self.paras.len())].iter().map(|p| p.0.len()).sum::<usize>() + self.li
+    }
+
+    /// 두 위치 사이 줄을 쌓은 높이(마지막 줄 뒤 간격 제외)
+    fn body(&self, a: (usize, usize), b: (usize, usize)) -> i32 {
+        let (mut used, mut last) = (0, 0);
+        let (mut pi, mut li) = a;
+        while (pi, li) < b && pi < self.paras.len() {
+            let ls = &self.paras[pi].0;
+            if li >= ls.len() {
+                pi += 1;
+                li = 0;
+                continue;
+            }
+            let (h, sp, pv) = ls[li];
+            used += pv + h + sp;
+            last = sp;
+            li += 1;
+        }
+        used - last
+    }
+
+    /// 한계 안에 내용을 흘린다. 한계 None 이면 끝까지 놓는다.
+    /// 반환: (Done | Partial | Nothing, 이 조각 내용 높이)
+    fn flow(&mut self, limit: Option<i32>, continuing: bool) -> (FlowEnd, i32) {
+        const KEEP_LINES: u32 = 1 << 18;
+        const KEEP_NEXT: u32 = 1 << 17;
+        const WIDOW: u32 = 1 << 16;
+        let inner = limit.map(|l| (l - self.pad).max(0));
+        let start = (self.pi, self.li);
+        let (mut pi, mut li) = start;
+        let (mut used, mut last_sp, mut placed) = (0, 0, 0);
+        while pi < self.paras.len() {
+            let n = self.paras[pi].0.len();
+            let attr = self.paras[pi].1;
+            while li < n {
+                let (h, sp, pv) = self.paras[pi].0[li];
+                let over = inner.is_some_and(|i| used + pv + h > i);
+                if over && !(placed == 0 && continuing) {
+                    let first = pi == start.0;
+                    let run = li - if first { start.1 } else { 0 };
+                    let mut back = false;
+                    if !first && li > 0 && attr & KEEP_LINES != 0 {
+                        back = true;
+                    } else if li > 0 && attr & WIDOW != 0 {
+                        if n < 4 || li == 1 {
+                            back = !first;
+                        } else if li == n - 1 && run > 1 {
+                            li -= 1;
+                        }
+                    }
+                    if !back && li == 0 && !first {
+                        back = true;
+                    }
+                    if back {
+                        let mut q = pi;
+                        while q > start.0 && self.paras[q - 1].1 & KEEP_NEXT != 0 {
+                            q -= 1;
+                        }
+                        if q > start.0 {
+                            pi = q;
+                        }
+                        li = 0;
+                    }
+                    self.pi = pi;
+                    self.li = li;
+                    let end = if (pi, li) != start { FlowEnd::Partial } else { FlowEnd::Nothing };
+                    return (end, self.pad + self.body(start, (pi, li)));
+                }
+                used += pv + h + sp;
+                placed += 1;
+                last_sp = sp;
+                li += 1;
+            }
+            pi += 1;
+            li = 0;
+        }
+        self.pi = pi;
+        self.li = 0;
+        (FlowEnd::Done, self.pad + used - last_sp)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum FlowEnd {
+    Done,
+    Partial,
+    Nothing,
+}
+
+/// 한 조각에 놓인 칸 하나
+#[derive(Clone)]
+struct Placed {
+    cell: usize,
+    y: i32,
+    h: i32,
+    content: i32,
+    /// 앞 조각에서 이어진 칸
+    continued: bool,
+    /// 내용을 못 놓았거나 이미 끝난 칸
+    idle: bool,
+    /// 내용을 다 놓은 칸
+    done: bool,
+    /// 다음 조각으로 이어지는 칸
+    next: bool,
+}
+
+fn load_flow_cells(doc: &Document, t: &Table, u: i32) -> Option<Vec<FlowCell>> {
+    let mut out = Vec::with_capacity(t.cells.len());
+    for c in &t.cells {
+        let pad = cell_padding(t, c);
+        let mut paras = Vec::with_capacity(c.paragraphs.len());
+        let mut ok = true;
+        for p in &c.paragraphs {
+            let attr = doc.doc_info.para_shapes.get(p.para_shape_id as usize).map_or(0, |s| s.attr1);
+            match para_lines(doc, p) {
+                Some(ls) => paras.push((ls, attr)),
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            // 줄로 못 자르는 칸은 내용 전체를 한 단위로 본다
+            paras = vec![(vec![(stack(doc, &c.paragraphs)?, 0, 0)], 0)];
+        }
+        out.push(FlowCell {
+            row: c.row as usize,
+            col: c.col,
+            rs: c.row_span.max(1) as usize,
+            pad,
+            decl: c.height as i32,
+            min_h: u.max(pad),
+            header: c.is_header,
+            paras,
+            pi: 0,
+            li: 0,
+            used: 0,
+        });
+    }
+    out.sort_by_key(|c| (c.row, c.col));
     Some(out)
 }
 
@@ -320,176 +471,316 @@ fn split_table(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Op
     split_table_frags(doc, t, first_room, page_room).map(|x| x.0)
 }
 
-/// 조각 높이와 조각마다의 행, 칸 줄 범위
+/// 조각 높이와 조각마다의 행, 칸 줄 범위.
+/// 조각은 행을 위에서부터 놓아 만든다. 칸은 한계까지 줄을 놓고, 못 다 놓은 칸은 다음 조각으로 이어진다.
 fn split_table_frags(doc: &Document, t: &Table, first_room: i32, page_room: i32) -> Option<(Vec<i32>, Vec<RuleFrag>)> {
+    /// 내용을 다 놓은 칸의 남은 선언이 이 값 미만이면 버린다: 1mm(283) + 10pt(1000)
+    const DROP_REST: i32 = 1283;
     if !table_ok(t) {
         return None;
     }
     let rows = t.row_count as usize;
     let cs = t.cell_spacing as i32;
     let u = if t.raw_table_record_attr & 0x08 != 0 { 1 } else { 100 };
-    let mut ends: Vec<Vec<(usize, i32)>> = vec![Vec::new(); rows];
-    let mut cells: Vec<Vec<RowCell>> = (0..rows).map(|_| Vec::new()).collect();
-    for c in &t.cells {
-        let r0 = c.row as usize;
-        let rs = c.row_span.max(1) as usize;
-        let r1 = (r0 + rs - 1).min(rows.saturating_sub(1));
-        let pad = cell_padding(t, c);
-        let content = stack(doc, &c.paragraphs)?;
-        let decl = c.height as i32;
-        ends[r1].push((r0, decl.max(u.max(pad)).max(pad + content)));
-        cells[r0].push(RowCell { col: c.col, pad, decl, rs, lines: cell_lines(doc, c), header: c.is_header });
+    // 파서는 HWPX pageBreak=TABLE 을 CellBreak, CELL 을 RowBreak 로 옮긴다
+    let whole_rows = matches!(t.page_break, TablePageBreak::CellBreak);
+    let line_cut = matches!(t.page_break, TablePageBreak::RowBreak);
+    let mut cells = load_flow_cells(doc, t, u)?;
+
+    // 병합 묶음: block[r] = r 에서 시작하는 칸이 걸친 끝 행, block_start[r] = r 이 든 묶음의 시작 행
+    let mut block: Vec<usize> = (1..=rows).collect();
+    for c in &cells {
+        block[c.row] = block[c.row].max(c.row + c.rs);
     }
-    let mut tops = vec![cs; rows + 1];
-    for r in 0..rows {
-        let mut nxt = tops[r] + u;
-        for &(r0, need) in &ends[r] {
-            nxt = nxt.max(tops[r0] + need + cs);
+    let block_end = |r: usize| {
+        let mut e = block[r];
+        let mut q = r + 1;
+        while q < e && q < rows {
+            e = e.max(block[q]);
+            q += 1;
         }
-        tops[r + 1] = nxt;
-    }
-    for row in &mut cells {
-        row.sort_by_key(|c| c.col);
-    }
-    // 표 전체가 들어가면 나누지 않는다
-    if tops[rows] <= first_room + 1 {
-        return Some((vec![tops[rows]], Vec::new()));
-    }
-    let mut head_end = 0;
-    if t.repeat_header {
-        while head_end < rows && cells[head_end].iter().any(|c| c.header) {
-            head_end += 1;
-        }
-    }
-    let head = if head_end > 0 { tops[head_end] - tops[0] } else { 0 };
+        e
+    };
     let mut block_start: Vec<usize> = (0..rows).collect();
-    for r0 in 0..rows {
-        for i in 0..cells[r0].len() {
-            let rs = cells[r0][i].rs;
-            for r in r0 + 1..(r0 + rs).min(rows) {
-                block_start[r] = block_start[r].min(block_start[r0]);
+    let mut head_n = 0;
+    {
+        let mut r = 0;
+        let mut still_head = true;
+        while r < rows {
+            let e = block_end(r);
+            for k in r..e.min(rows) {
+                block_start[k] = r;
             }
+            still_head = still_head && cells.iter().any(|c| c.row == r && c.header);
+            if still_head {
+                head_n = e;
+            }
+            r = e;
         }
     }
-    // 파서는 HWPX pageBreak=TABLE 을 CellBreak 로 옮긴다
-    let table_only = matches!(t.page_break, TablePageBreak::CellBreak);
-    let mut frags = Vec::new();
+    let head_lim = if t.repeat_header { head_n } else { 0 };
+
+    let mut frags: Vec<i32> = Vec::new();
     let mut descs: Vec<RuleFrag> = Vec::new();
-    let mut consumed: Vec<Vec<usize>> = cells.iter().map(|row| vec![0; row.iter().filter(|c| c.rs == 1).count()]).collect();
-    let mut next_start_cut: Vec<usize> = Vec::new();
-    let (mut r, mut continued, mut room, mut first, mut guard) = (0usize, false, first_room, true, 0);
-    while r < rows {
+    let mut head_h = 0;
+    let mut start_row = 0usize;
+    let mut conts: Vec<(usize, bool)> = Vec::new();
+    let mut room = first_room;
+    let mut forced = false;
+    let mut fi = 0usize;
+    let mut guard = 0;
+    loop {
         guard += 1;
         if guard > 5000 {
             return None;
         }
-        let mut y = cs + if !first && r >= head_end { head } else { 0 };
-        let start = r;
-        let mut cut = false;
-        let start_cut = std::mem::take(&mut next_start_cut);
-        let mut start_h: Option<i32> = None;
-        let mut end_h: Option<i32> = None;
-        let mut end_cut: Vec<usize> = Vec::new();
-        let mut end_row: Option<usize> = None;
-        while r < rows {
-            let row_h = if continued {
-                // 이어지는 행: 남은 칸 줄과 남은 선언 높이로 다시 잰다
-                let mut h = u;
-                for c in cells[r].iter().filter(|c| c.rs == 1) {
-                    let ls: &[CellLine] = c.lines.as_deref().unwrap_or(&[]);
-                    let body: i32 = ls.iter().map(|l| l.0 + l.1 + l.2).sum::<i32>()
-                        - ls.last().map_or(0, |l| l.1);
-                    h = h.max(c.pad + body).max(c.decl).max(c.pad);
-                }
-                if r == start {
-                    start_h = Some(h);
-                }
-                h + cs
-            } else {
-                tops[r + 1] - tops[r]
-            };
-            let limit = room - y - cs - u;
-            if row_h - cs <= limit {
-                y += row_h;
-                r += 1;
-                continued = false;
-                continue;
-            }
-            if table_only {
-                // 병합 묶음 시작까지 되돌려 넘긴다
-                while r > start && block_start[r] < r {
-                    y -= tops[r] - tops[r - 1];
-                    r -= 1;
-                }
+        let snap: Vec<(usize, usize, i32)> = cells.iter().map(|c| (c.pi, c.li, c.used)).collect();
+        let mut y = cs + if head_h > 0 { cs + head_h } else { 0 };
+        let mut placed: Vec<Placed> = Vec::new();
+        let mut row_of: Vec<(usize, usize)> = Vec::new(); // (행, 그 행 첫 Placed 번호)
+        let mut stop_at: Option<usize> = None;
+        let mut r = start_row;
+        let mut first_entry = true;
+        let mut failed = false;
+        loop {
+            if !first_entry && stop_at.is_some_and(|s| s <= r) {
                 break;
             }
-            let forced = r == start && !first;
-            let own: Vec<usize> = (0..cells[r].len()).filter(|&i| cells[r][i].rs == 1).collect();
-            if own.is_empty() || own.iter().any(|&i| cells[r][i].lines.is_none()) {
+            let at = placed.len();
+            if first_entry {
+                for &(i, was_done) in &conts {
+                    let c = &cells[i];
+                    let h0 = c.min_h.max(c.decl.max(c.min_h) - c.used);
+                    placed.push(Placed { cell: i, y, h: h0, content: 0, continued: true, idle: false, done: was_done, next: false });
+                }
+            }
+            if r < rows {
+                for i in 0..cells.len() {
+                    if cells[i].row == r && !(first_entry && conts.iter().any(|x| x.0 == i)) {
+                        let h = cells[i].decl.max(cells[i].min_h);
+                        placed.push(Placed { cell: i, y, h, content: 0, continued: false, idle: false, done: false, next: false });
+                    }
+                }
+            } else if placed.len() == at {
                 break;
             }
-            let decl_max = own.iter().map(|&i| cells[r][i].decl).max().unwrap_or(0);
-            let (mut placed, mut any) = (0, false);
-            for (oi, &i) in own.iter().enumerate() {
-                let c = &mut cells[r][i];
-                let lim = limit - c.pad;
-                let ls = c.lines.as_mut().unwrap();
-                let (mut body, mut n) = (0, 0usize);
-                for &(h, sp, pv) in ls.iter() {
-                    if body + pv + h > lim && !(forced && n == 0) {
+            row_of.push((r, at));
+            let limit = if head_lim > 0 && r < head_lim { None } else { Some((room - u - cs - y).max(0)) };
+            let is_last = r + 1 >= rows;
+            let tbl_limit = if whole_rows && limit.is_some() && block_start[r.min(rows - 1)] <= start_row && forced { None } else { limit };
+            let table_mode = whole_rows && tbl_limit.is_some();
+            let cell_mode = line_cut && limit.is_some();
+            enum Fail {
+                Nothing,
+                Back(usize),
+                Drop,
+            }
+            let mut fail: Option<Fail> = None;
+            let mut any_next = false;
+            for k in at..placed.len() {
+                let i = placed[k].cell;
+                if (table_mode && tbl_limit.unwrap_or(0) < placed[k].h) || placed[k].done {
+                    placed[k].idle = true;
+                } else {
+                    let (res, content) = cells[i].flow(if cell_mode { limit } else { None }, placed[k].continued);
+                    match res {
+                        FlowEnd::Done => placed[k].done = true,
+                        FlowEnd::Partial => placed[k].next = true,
+                        FlowEnd::Nothing => {
+                            placed[k].next = true;
+                            placed[k].idle = true;
+                        }
+                    }
+                    placed[k].content = content;
+                }
+                let val = if placed[k].idle { cells[i].min_h } else { placed[k].content };
+                if table_mode && (placed[k].idle || tbl_limit.unwrap_or(0) < val) {
+                    fail = Some(if start_row < block_start[r.min(rows - 1)] { Fail::Back(block_start[r.min(rows - 1)]) } else { Fail::Nothing });
+                    break;
+                }
+                if cell_mode && placed[k].idle && !placed[k].continued {
+                    if start_row < r {
+                        fail = Some(Fail::Drop);
                         break;
                     }
-                    body += pv + h + sp;
-                    n += 1;
+                    if !forced {
+                        fail = Some(Fail::Nothing);
+                        break;
+                    }
                 }
-                if n > 0 {
-                    any = true;
-                    placed = placed.max(c.pad + body - ls[n - 1].1);
+                if val < placed[k].h {
+                    let lim = limit.unwrap_or(i32::MAX);
+                    if cell_mode && lim < placed[k].h {
+                        let x = lim.max(val);
+                        placed[k].next = !placed[k].done || DROP_REST <= placed[k].h - x;
+                        placed[k].h = x;
+                    }
+                } else {
+                    placed[k].h = val;
                 }
-                ls.drain(0..n);
-                consumed[r][oi] += n;
-            }
-            if any {
-                let h = placed.max(decl_max.min(limit));
-                y += h + cs;
-                let rest = own.iter().map(|&i| cells[r][i].decl).max().unwrap_or(0) - h;
-                for &i in &own {
-                    let c = &mut cells[r][i];
-                    c.decl = c.pad.max(c.decl - h);
-                }
-                continued = true;
-                cut = true;
-                end_h = Some(h);
-                end_cut = consumed[r].clone();
-                end_row = Some(r + 1);
-                next_start_cut = end_cut.clone();
-                // 내용이 다 놓였고 남은 선언 높이가 작으면 다음 조각에 이어지지 않는다
-                let done = own.iter().all(|&i| cells[r][i].lines.as_ref().is_some_and(|l| l.is_empty()));
-                if done && rest < 1283 {
-                    r += 1;
-                    continued = false;
-                    next_start_cut.clear();
+                if placed[k].next {
+                    let e = cells[i].row + cells[i].rs;
+                    stop_at = Some(stop_at.map_or(e, |s| s.min(e)));
+                    any_next = true;
                 }
             }
-            break;
+            match fail {
+                Some(Fail::Nothing) => {
+                    failed = true;
+                    break;
+                }
+                Some(Fail::Back(to)) => {
+                    while row_of.last().is_some_and(|x| x.0 >= to) {
+                        let (_, a) = row_of.pop().unwrap();
+                        placed.truncate(a);
+                    }
+                    for (i, s) in snap.iter().enumerate() {
+                        if !placed.iter().any(|x| x.cell == i) {
+                            cells[i].pi = s.0;
+                            cells[i].li = s.1;
+                        }
+                    }
+                    stop_at = Some(to);
+                    break;
+                }
+                Some(Fail::Drop) => {
+                    let (_, a) = row_of.pop().unwrap();
+                    let dropped: Vec<usize> = placed[a..].iter().map(|x| x.cell).collect();
+                    placed.truncate(a);
+                    for i in dropped {
+                        if !placed.iter().any(|x| x.cell == i) {
+                            cells[i].pi = snap[i].0;
+                            cells[i].li = snap[i].1;
+                        }
+                    }
+                    break;
+                }
+                None => {}
+            }
+            if is_last && !any_next {
+                break;
+            }
+            // 행 바닥: 이 행에서 끝나는 칸의 바닥이 정한다
+            let mut bottom = y + u;
+            for x in &placed {
+                if cells[x.cell].row + cells[x.cell].rs == r + 1 {
+                    bottom = bottom.max(x.y + x.h + cs);
+                }
+            }
+            for x in &mut placed {
+                if cells[x.cell].row + cells[x.cell].rs == r + 1 {
+                    x.h = bottom - x.y - cs;
+                }
+            }
+            y = bottom;
+            r += 1;
+            first_entry = false;
         }
-        if r == start && !cut {
-            if first {
+        if failed {
+            for (i, s) in snap.iter().enumerate() {
+                cells[i].pi = s.0;
+                cells[i].li = s.1;
+                cells[i].used = s.2;
+            }
+            if fi == 0 && frags.is_empty() {
+                // 첫 조각에 아무것도 못 놓음: 다음 쪽에서 다시
                 frags.push(0);
-                first = false;
                 room = page_room;
+                forced = true;
                 continue;
             }
-            y += tops[r + 1] - tops[r];
-            r += 1;
-            continued = false;
+            if forced {
+                return None;
+            }
+            forced = true;
+            continue;
         }
-        descs.push(RuleFrag { start_row: start, end_row: end_row.unwrap_or(r), start_cut, end_cut, start_h, end_h });
-        frags.push(y);
-        first = false;
+        let (last, last_at) = *row_of.last()?;
+        let ly = placed.get(last_at).map_or(y, |x| x.y);
+        if !whole_rows {
+            // 마지막 행 다음 행까지 걸친 칸은 이어진다
+            let th = stop_at.map_or(last + 2, |s| s.min(last + 2));
+            for x in &mut placed {
+                if !x.next && cells[x.cell].row + cells[x.cell].rs >= th {
+                    x.next = true;
+                }
+            }
+        }
+        let mut bottom = ly + u;
+        for x in &placed {
+            if x.next || cells[x.cell].row + cells[x.cell].rs == last + 1 {
+                bottom = bottom.max(x.y + x.h + cs);
+            }
+        }
+        for x in &mut placed {
+            if x.next || cells[x.cell].row + cells[x.cell].rs == last + 1 {
+                x.h = bottom - x.y - cs;
+            }
+        }
+        let any_cont = placed.iter().any(|x| x.next);
+        // 조각 높이: 마지막 행을 지나는 첫 열 칸의 바닥 + 칸 간격
+        let base = placed
+            .iter()
+            .find(|x| cells[x.cell].col == 0 && cells[x.cell].row <= last && last < cells[x.cell].row + cells[x.cell].rs)
+            .or(placed.last())?;
+        let frag_h = base.y + base.h + cs;
+        frags.push(frag_h);
+
+        // 엔진에 넘길 조각 범위: 줄 수는 한 행 칸만 센다
+        let row_cut = |cells: &[FlowCell], row: usize, pos: &[(usize, usize, i32)]| -> Vec<usize> {
+            let own: Vec<usize> = (0..cells.len()).filter(|&i| cells[i].row == row && cells[i].rs == 1).collect();
+            own.iter()
+                .map(|&i| cells[i].paras[..pos[i].0.min(cells[i].paras.len())].iter().map(|p| p.0.len()).sum::<usize>() + pos[i].1)
+                .collect()
+        };
+        let cont_own = conts.iter().any(|x| cells[x.0].rs == 1);
+        let start_cut = if cont_own { row_cut(&cells, start_row, &snap) } else { Vec::new() };
+        let last_cut = placed.iter().any(|x| x.next && cells[x.cell].rs == 1 && cells[x.cell].row == last);
+        let end_cut = if last_cut {
+            cells.iter().filter(|c| c.row == last && c.rs == 1).map(FlowCell::consumed).collect()
+        } else {
+            Vec::new()
+        };
+        descs.push(RuleFrag {
+            start_row,
+            end_row: last + 1,
+            start_cut,
+            end_cut,
+            // 이어지는 첫 행의 높이는 그 행의 한 행 칸이 정한다
+            start_h: placed.iter().filter(|x| x.continued && cells[x.cell].rs == 1).map(|x| x.h).max(),
+            end_h: if last_cut { Some(bottom - ly - cs) } else { None },
+        });
+
+        for x in &placed {
+            cells[x.cell].used += x.h;
+        }
+        if fi == 0 && t.repeat_header && head_n > 0 && (any_cont || last + 1 < rows) {
+            if let Some(hr) = placed.iter().find(|x| cells[x.cell].col == 0 && cells[x.cell].row < head_n && head_n - 1 < cells[x.cell].row + cells[x.cell].rs) {
+                head_h = hr.y + hr.h - cs;
+            }
+        }
+        if !any_cont && last + 1 >= rows {
+            return Some((frags, descs));
+        }
+        // 다음 조각 시작 행
+        let (mut max_end, mut max_cont) = (0usize, None::<usize>);
+        conts.clear();
+        for x in &placed {
+            let c = &cells[x.cell];
+            if c.row <= last && last < c.row + c.rs {
+                if x.next {
+                    max_cont = Some(max_cont.map_or(c.row, |m: usize| m.max(c.row)));
+                    conts.push((x.cell, x.done));
+                } else {
+                    max_end = max_end.max(c.row + c.rs);
+                }
+            }
+        }
+        start_row = max_end.max(max_cont.unwrap_or(0));
         room = page_room;
+        forced = false;
+        fi += 1;
     }
-    Some((frags, descs))
 }
 
 /// 컨트롤마다 그 컨트롤이 든 줄 번호. 앞 글자 끝에 같은 자리 앞 컨트롤 8칸씩 더한 위치를 줄 시작과 비교한다
@@ -548,12 +839,16 @@ struct Flow {
     /// 다음 쪽 맨 위에 놓일 개체: (조각 수 - 1, 바닥, 표 위치 기록(문단, 컨트롤, 바깥 위 + 캡션))
     carried: Vec<(u32, i32, Option<(usize, usize, i32)>)>,
     tops: Vec<RuleTop>,
+    /// 줄을 막지 않는 어울림 개체: (위, 아래, 왼쪽, 오른쪽)
+    squares: Vec<(i32, i32, i32, i32)>,
+    col_w: i32,
 }
 
 impl Flow {
     fn next_page(&mut self) {
         self.page += 1;
         self.floats.clear();
+        self.squares.clear();
         self.note_used = 0;
         self.y = 0;
         for (extra, bot, rec) in std::mem::take(&mut self.carried) {
@@ -577,7 +872,23 @@ impl Flow {
                 top = b;
             }
         }
-        top
+        // 겹치는 어울림 개체를 모두 뺀 빈 띠가 최소 폭보다 좁으면 가장 먼저 끝나는 개체 바닥으로 내린다
+        loop {
+            let mut hit: Vec<(i32, i32, i32)> = self.squares.iter().filter(|q| top < q.1 && top + h > q.0).map(|q| (q.2, q.3, q.1)).collect();
+            if hit.is_empty() {
+                return top;
+            }
+            hit.sort();
+            let (mut edge, mut widest) = (0, 0);
+            for &(x0, x1, _) in &hit {
+                widest = widest.max(x0 - edge);
+                edge = edge.max(x1);
+            }
+            if widest.max(self.col_w - edge) >= 1440 {
+                return top;
+            }
+            top = hit.iter().map(|x| x.2).min().unwrap_or(top);
+        }
     }
 }
 
@@ -602,7 +913,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
     // HWPX 파서: aboveLine = separator_margin_top, belowLine = note_spacing, betweenNotes = raw_unknown
     let note_first = fs.separator_margin_top as i32 + fs.note_spacing as i32;
     let note_gap = fs.raw_unknown as i32;
-    let mut f = Flow { page: 1, y: 0, note_used: 0, floats: Vec::new(), carried: Vec::new(), tops: Vec::new() };
+    let mut f = Flow { page: 1, y: 0, note_used: 0, floats: Vec::new(), carried: Vec::new(), tops: Vec::new(), squares: Vec::new(), col_w };
     let mut after_split = false;
     let mut hidden: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
     let no_adjust = no_adjust_anchor(doc);
@@ -695,6 +1006,8 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
         let empty = !has_text(p);
         // 줄을 막는 개체를 줄별로
         let mut tb: Vec<Vec<usize>> = vec![Vec::new(); n];
+        // 줄별 어울림 개체: (오프셋, 바깥 포함 높이, 왼쪽, 오른쪽)
+        let mut sq: Vec<Vec<(i32, i32, i32, i32)>> = vec![Vec::new(); n];
         for (ci, c) in p.controls.iter().enumerate() {
             let Some(cm) = object_common(c) else { continue };
             if cm.treat_as_char {
@@ -714,7 +1027,15 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                     if is_left && matches!(cm.horz_rel_to, HorzRelTo::Paper) {
                         left -= margin_x;
                     }
-                    left.max(col_w - left - w) < 1440
+                    let narrow = left.max(col_w - left - w) < 1440;
+                    if !narrow && matches!(cm.vert_rel_to, VertRelTo::Para) {
+                        let (oa, ob) = match c {
+                            Control::Table(t) => (t.outer_margin_top as i32, t.outer_margin_bottom as i32),
+                            _ => (cm.margin.top as i32, cm.margin.bottom as i32),
+                        };
+                        sq[lines_of.get(ci).copied().unwrap_or(0).min(n - 1)].push((signed(cm.vertical_offset).max(0), oa + cm.height as i32 + ob, left, left + w));
+                    }
+                    narrow
                 }
                 _ => false,
             };
@@ -728,6 +1049,9 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
         let mut whole_moved = false;
         for i in 0..n {
             let base = if i == 0 { cur - prev } else { cur };
+            for &(off0, h0, x0, x1) in &sq[i] {
+                f.squares.push((base + off0, base + off0 + h0, x0, x1));
+            }
             let mut fragmented = false;
             let mut own_carried = false;
             let mut last_off = 0;
@@ -805,15 +1129,12 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                         f.tops.push((pi, ci, f.page, top + a + top_cap));
                     }
                     Some(x) => {
-                        // 쪽보다 큰 조각은 규칙이 줄로 자르지 못한 행이다(칸 안 떠 있는 개체 등). 이 뒤 위치를 알 수 없다
-                        if x.iter().any(|&h| h > bh - 1 - a - b) {
-                            return None;
-                        }
                         if x[0] > 0 {
                             f.tops.push((pi, ci, f.page, top + a + top_cap));
                             // 칸 안에 떠 있는 개체가 있으면 엔진 칸 줄 단위와 달라 조각은 옛 경로에 맡긴다
                             let cell_float = t.cells.iter().any(|k| k.paragraphs.iter().any(|q| q.controls.iter().any(|y| object_common(y).is_some_and(|m| !m.treat_as_char))));
-                            if let (false, Some((_, d))) = (cell_float, split_table_frags(doc, t, bh - 1 - top - a - b, bh - 1 - a - b)) {
+                            let fits_page = x.iter().all(|&h| h <= bh - 1 - a - b);
+                            if let (false, true, Some((_, d))) = (cell_float, fits_page, split_table_frags(doc, t, bh - 1 - top - a - b, bh - 1 - a - b)) {
                                 SPLITS.with(|v| v.borrow_mut().push((pi, ci, f.page - 1, a, b, x[x.len() - 1], d)));
                             }
                         }

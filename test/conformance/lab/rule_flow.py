@@ -58,10 +58,21 @@ def lines(p):
     return [s for s in p.findall(f"{HP}linesegarray/{HP}lineseg") if int(s.get("flags", "131072")) & 0x20000]
 
 
+def run_object(e):
+    """실행 안 원소가 개체면 그 개체. hp:switch 는 첫 case 의 개체(차트 등)를 본다"""
+    if e.find(HP + "pos") is not None:
+        return e
+    if e.tag == HP + "switch":
+        case = e.find(HP + "case")
+        if case is not None:
+            for c in case:
+                if c.find(HP + "pos") is not None:
+                    return c
+    return None
+
+
 def objects(p):
-    return [
-        e for r in p.findall(HP + "run") for e in r if e.find(HP + "pos") is not None
-    ]
+    return [o for r in p.findall(HP + "run") for e in r if (o := run_object(e)) is not None]
 
 
 def obj_height(doc, e):

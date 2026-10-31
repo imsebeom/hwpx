@@ -13,7 +13,12 @@ from collections import Counter
 EXE = sys.argv[1]
 SHOW = int(sys.argv[sys.argv.index("--show") + 1]) if "--show" in sys.argv else 20
 sys.argv = ["x"]
-import rule_sim as S
+# 대조할 시제품을 환경 변수로 바꿀 수 있다
+if os.environ.get("RULE_SIM_MODULE"):
+    sys.path.insert(0, os.path.dirname(os.environ["RULE_SIM_MODULE"]))
+    S = __import__(os.path.basename(os.environ["RULE_SIM_MODULE"])[:-3]).S
+else:
+    import rule_sim as S
 
 R = S.R
 sys.stdout.reconfigure(encoding="utf-8")

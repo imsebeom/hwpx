@@ -198,7 +198,7 @@ def object_lines(p):
                 for c in e:
                     pos += 8 if c.tag.endswith("Mark") else 1
                     pos += len(c.tail or "")
-            elif e.find(HP + "pos") is not None:
+            elif R.run_object(e) is not None:
                 line = 0
                 for i, st in enumerate(starts):
                     if st <= pos:
@@ -287,6 +287,7 @@ def simulate(doc, sec):
         nonlocal page, floats, note_used, y
         page += 1
         floats = []
+        squares.clear()
         note_used = 0
         y = 0
         for extra, bot in carried:
@@ -297,11 +298,24 @@ def simulate(doc, sec):
             floats.append((top, top + bot))
         carried.clear()
 
+    squares = []  # 줄을 막지 않는 어울림 개체: (위, 아래, 왼쪽, 오른쪽)
+
     def below(top, h):
         for fa, fb in sorted(floats):
             if top < fb and top + h > fa:
                 top = fb
-        return top
+        # 겹치는 어울림 개체를 모두 뺀 빈 띠가 최소 폭보다 좁으면 가장 먼저 끝나는 개체 바닥으로 내린다
+        while True:
+            hit = sorted((x0, x1, b) for a, b, x0, x1 in squares if top < b and top + h > a)
+            if not hit:
+                return top
+            edge, widest = 0, 0
+            for x0, x1, _ in hit:
+                widest = max(widest, x0 - edge)
+                edge = max(edge, x1)
+            if max(widest, col_w - edge) >= 1440:
+                return top
+            top = min(b for _, _, b in hit)
 
     sp = next(sec.iter(HP + "footNotePr")).find(HP + "noteSpacing")
     note_first = int(sp.get("aboveLine")) + int(sp.get("belowLine"))
@@ -391,6 +405,7 @@ def simulate(doc, sec):
         empty = not R.has_text(p)
         lines_of = object_lines(p)
         tb = {}
+        sq = {}
         for oi, o in enumerate(R.objects(p)):
             P = o.find(HP + "pos")
             if P.get("treatAsChar") != "0":
@@ -406,6 +421,8 @@ def simulate(doc, sec):
                     left -= int(mg.get("left")) + int(mg.get("gutter", 0))
                 if max(left, col_w - left - w) < 1440:
                     wrap = "TOP_AND_BOTTOM"
+                elif P.get("vertRelTo") == "PARA":
+                    sq.setdefault(lines_of[oi], []).append((max(R.sgn(P.get("vertOffset")), 0), int(o.find(HP + "sz").get("height")), left, left + w, *R.outer(o)))
             if wrap == "TOP_AND_BOTTOM":
                 tb.setdefault(lines_of[oi], []).append(o)
         out[pi] = (page, ty, False)
@@ -413,6 +430,8 @@ def simulate(doc, sec):
         pushed = False
         for i in range(n):
             base = cur - prev if i == 0 else cur
+            for off0, h0, x0, x1, oa, ob in sq.get(i, []):
+                squares.append((base + off0, base + off0 + oa + h0 + ob, x0, x1))
             fragmented = False
             own_carried = False
             for o in tb.get(i, []):
