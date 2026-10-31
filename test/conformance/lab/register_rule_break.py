@@ -122,8 +122,12 @@ pub(crate) fn claude_font_advance_em(ch: char, style: &TextStyle) -> Option<(i64
     ),
     "rule-break-tests": (
         "src/wasm_api/tests.rs",
-        [('        "hwpx" => 61,', '        // 한/글 2024 실측은 55회다. 시험에는 실제 글꼴 지표가 등록되지 않는다
-        "hwpx" => 56,')],
+        [
+            (
+                '        "hwpx" => 61,',
+                '        // 한/글 2024 실측은 55회다. 시험에는 실제 글꼴 지표가 등록되지 않는다\n        "hwpx" => 56,',
+            )
+        ],
     ),
     "rule-break-model-document": (
         "src/model/document.rs",
