@@ -363,7 +363,7 @@ pub(crate) fn rule_reflow(para: &mut Paragraph, width: i32, start: i32, styles: 
             line_spacing: gap as i32,
             column_start: start,
             segment_width: width,
-            tag: 0x60000,
+            tag: 0x60000 | LineSeg::TAG_IMPLEMENTATION_PROPERTY,
             ..LineSeg::default()
         });
         vpos += t + gap;

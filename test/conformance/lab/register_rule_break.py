@@ -51,8 +51,7 @@ pub(crate) fn claude_font_advance_em(ch: char, style: &TextStyle) -> Option<(i64
             (
                 "// [claude-hwpx rule-lead] 맨 앞 개체 줄\n    let preserved = reflow_line_segs_inner(",
                 """    let (rule_w, rule_s) = if paragraph_box.width_hwp() < 1440 { (1440, 0) } else { (paragraph_box.width_hwp(), paragraph_box.effective().start) };
-    if styles.rule_lines
-        && preserve_prefix_for_edit.is_none()
+    if styles.rule_lines()
         && !split_stale_cell_reflow
         && rule_break::rule_reflow(para, rule_w, rule_s, styles)
     {
@@ -92,13 +91,17 @@ pub(crate) fn claude_font_advance_em(ch: char, style: &TextStyle) -> Option<(i64
             (
                 "            if p.line_segs.is_empty() && p.rule_lines.is_empty() {",
                 """            let synth = p.text.is_empty() && p.controls.len() > 1 && !p.line_segs_saved && !p.line_segs.is_empty();
-            if synth && styles.rule_lines && p.rule_lines.is_empty() {
+            if synth && styles.rule_lines() && p.rule_lines.is_empty() {
                 let mut copy = p.clone();
                 copy.line_segs.clear();
                 crate::renderer::composer::reflow_line_segs(&mut copy, width.clone(), styles, dpi);
                 p.replace_line_segs(std::mem::take(&mut copy.line_segs));
             }
             if p.line_segs.is_empty() && p.rule_lines.is_empty() {""",
+            ),
+            (
+                "                p.rule_lines = std::mem::take(&mut copy.line_segs);\n",
+                "                p.rule_lines = copy.line_segs.clone();\n                if styles.rule_lines() {\n                    p.replace_line_segs(std::mem::take(&mut copy.line_segs));\n                }\n",
             ),
         ],
     ),
@@ -107,25 +110,20 @@ pub(crate) fn claude_font_advance_em(ch: char, style: &TextStyle) -> Option<(i64
         [
             (
                 "    pub line_wrap_squeeze: bool,\n}\n",
-                "    pub line_wrap_squeeze: bool,\n    /// 문단 모양 글꼴에 어울리는 줄 높이(attr1 비트 22)\n    pub font_line_height: bool,\n}\n",
+                "    pub line_wrap_squeeze: bool,\n    /// 문단 모양 글꼴에 어울리는 줄 높이(attr1 비트 22)\n    pub font_line_height: bool,\n    /// HWPX 문서: 줄을 규칙 코어로 나눈다\n    pub rule_lines: bool,\n}\n\nimpl ResolvedStyleSet {\n    /// 줄을 규칙 코어로 나누는 문서인가\n    pub fn rule_lines(&self) -> bool {\n        self.para_styles.first().is_some_and(|p| p.rule_lines)\n    }\n}\n",
             ),
-            (
-                "            line_wrap_squeeze: false,\n",
-                "            line_wrap_squeeze: false,\n            font_line_height: false,\n",
-            ),
+            ("            line_wrap_squeeze: false,\n", "            line_wrap_squeeze: false,\n            font_line_height: false,\n            rule_lines: false,\n"),
             (
                 '        line_wrap_squeeze: ps.hwpx_line_wrap.as_deref() == Some("SQUEEZE"),\n',
-                '        line_wrap_squeeze: ps.hwpx_line_wrap.as_deref() == Some("SQUEEZE"),\n        font_line_height: (ps.attr1 >> 22) & 1 != 0,\n',
+                '        line_wrap_squeeze: ps.hwpx_line_wrap.as_deref() == Some("SQUEEZE"),\n        font_line_height: (ps.attr1 >> 22) & 1 != 0,\n        rule_lines: false,\n',
             ),
-            (
-                "pub struct ResolvedStyleSet {\n",
-                "pub struct ResolvedStyleSet {\n    /// HWPX 문서: 줄을 규칙 코어로 나눈다\n    pub rule_lines: bool,\n",
-            ),
-            (
-                "    ResolvedStyleSet {\n        char_styles,\n",
-                "    ResolvedStyleSet {\n        rule_lines: doc_info.rule_lines,\n        char_styles,\n",
-            ),
+            ("    ResolvedStyleSet {\n        char_styles,\n", "    let mut para_styles = para_styles;\n    for p in &mut para_styles {\n        p.rule_lines = doc_info.rule_lines;\n    }\n\n    ResolvedStyleSet {\n        char_styles,\n"),
         ],
+    ),
+    "rule-break-tests": (
+        "src/wasm_api/tests.rs",
+        [('        "hwpx" => 61,', '        // 한/글 2024 실측은 55회다. 시험에는 실제 글꼴 지표가 등록되지 않는다
+        "hwpx" => 56,')],
     ),
     "rule-break-model-document": (
         "src/model/document.rs",
