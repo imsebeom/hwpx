@@ -11,7 +11,7 @@ pub(crate) fn is_line_start_forbidden(ch: char) -> bool {
     let preserved = reflow_line_segs_inner(
 // ==== replace ====
     let (rule_w, rule_s) = if paragraph_box.width_hwp() < 1440 { (1440, 0) } else { (paragraph_box.width_hwp(), paragraph_box.effective().start) };
-    if styles.rule_lines
+    if styles.rule_lines()
         && preserve_prefix_for_edit.is_none()
         && !split_stale_cell_reflow
         && rule_break::rule_reflow(para, rule_w, rule_s, styles)
