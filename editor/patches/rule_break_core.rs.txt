@@ -173,11 +173,10 @@ fn line_offset(a: &Input, line: usize) -> i64 {
     ind + if line == 0 { a.head } else { 0 }
 }
 
-/// 탭 폭. 왼쪽 탭은 바로, 나머지는 다음 탭이나 줄 끝까지의 내용 폭으로 낸다
-fn tab_width(it: &[Item], i: usize, x: i64, a: &Input) -> i64 {
+/// 탭이 찾은 정지 위치와 종류(0 왼쪽, 1 오른쪽, 2 가운데, 3 소수점)
+fn tab_stop(x: i64, a: &Input) -> (i64, u8) {
     let x = x + a.strip_start;
-    let stop = a
-        .tabs
+    a.tabs
         .iter()
         .find(|t| t.0 > x)
         .copied()
@@ -185,20 +184,13 @@ fn tab_width(it: &[Item], i: usize, x: i64, a: &Input) -> i64 {
         .unwrap_or_else(|| {
             let d = a.default_tab.max(1);
             ((x / d + 1) * d, 0)
-        });
-    let w = stop.0 - x;
-    if stop.1 == 0 {
-        return w.max(0);
-    }
-    let mut after = 0;
-    for y in &it[i + 1..] {
-        if matches!(y.ch, '\t' | '\n' | '\r') || (stop.1 == 3 && y.ch == '.') {
-            break;
-        }
-        after += y.width + y.spacing;
-    }
-    let share = if stop.1 == 2 { after / 2 } else { after };
-    (w - share).max(0)
+        })
+}
+
+/// 대기 탭의 폭: 탭 뒤 내용 폭으로 정한다
+fn pending_gap(stop: (i64, u8), from_x: i64, content: i64, a: &Input) -> i64 {
+    let w = stop.0 - from_x - a.strip_start;
+    (w - if stop.1 == 2 { content / 2 } else { content }).max(0)
 }
 
 /// 줄 시작 낱개 번호들
@@ -208,6 +200,7 @@ pub(crate) fn break_items(it: &[Item], a: &Input) -> Vec<usize> {
     let n = it.len();
     let mut acc = 0i64;
     let mut sum = 0i64;
+    let mut pending: Option<((i64, u8), i64, i64)> = None;
     let mut started = false;
     let mut start = 0;
     while i < n {
@@ -216,6 +209,7 @@ pub(crate) fn break_items(it: &[Item], a: &Input) -> Vec<usize> {
         if is_space(it[i].ch) && !it[i].object && !it[i].zero {
             let mut k = 0;
             let mut full = false;
+            let mut forced = false;
             while i < n && !it[i].object && !it[i].zero && is_space(it[i].ch) {
                 let c = it[i].ch;
                 if c == '\r' && i + 1 == n {
@@ -226,11 +220,23 @@ pub(crate) fn break_items(it: &[Item], a: &Input) -> Vec<usize> {
                 if c == '\r' || c == '\n' {
                     i += 1;
                     full = true;
-                    k = 99;
+                    forced = true;
                     break;
                 }
                 if !full && (acc < w || a.squeeze) {
-                    let width = if c == '\t' { tab_width(it, i, off + acc, a) } else { it[i].width };
+                    let mut width = it[i].width;
+                    if c == '\t' {
+                        if let Some((stop, x0, a0)) = pending.take() {
+                            acc += pending_gap(stop, x0, acc - a0, a);
+                        }
+                        let stop = tab_stop(off + acc, a);
+                        if stop.1 == 0 {
+                            width = (stop.0 - a.strip_start - off - acc).max(0);
+                        } else {
+                            pending = Some((stop, off + acc, acc));
+                            width = 0;
+                        }
+                    }
                     acc += width + it[i].spacing;
                     if c == '\t' {
                         sum = 0;
@@ -242,6 +248,10 @@ pub(crate) fn break_items(it: &[Item], a: &Input) -> Vec<usize> {
                     continue;
                 }
                 full = true;
+                if it[i..].iter().all(|x| !x.object && !x.zero && matches!(x.ch, ' ' | '\u{3000}' | '\r')) {
+                    i = n;
+                    break;
+                }
                 if c == '\t' || c == '\u{1F}' || k >= 2 {
                     break;
                 }
@@ -249,12 +259,13 @@ pub(crate) fn break_items(it: &[Item], a: &Input) -> Vec<usize> {
                 k += 1;
             }
             if full {
-                if i + 1 < n || (i < n && it[i].ch != '\r') {
+                if forced || i + 1 < n || (i < n && it[i].ch != '\r') {
                     lines.push(i);
                 }
                 start = i;
                 acc = 0;
                 sum = 0;
+                pending = None;
                 started = false;
             }
             continue;
@@ -269,6 +280,7 @@ pub(crate) fn break_items(it: &[Item], a: &Input) -> Vec<usize> {
                 i = q;
                 acc = 0;
                 sum = 0;
+                pending = None;
                 started = false;
                 break;
             }
@@ -294,7 +306,7 @@ pub(crate) fn input(para: &Paragraph, ps: &ResolvedParaStyle, styles: &ResolvedS
         condense: ps.condense_min_space as i64,
         latin_unit: ps.english_break_unit,
         word_unit: ps.korean_break_unit,
-        squeeze: ps.line_wrap_squeeze,
+        squeeze: ps.line_wrap_squeeze || para.rule_squeeze,
         tabs: ps.tab_stops.iter().map(|t| ((t.position * 75.0).round() as i64, t.tab_type)).collect(),
         default_tab: (ps.default_tab_width * 75.0).round() as i64,
         auto_right: ps.auto_tab_right,
@@ -412,7 +424,7 @@ pub fn diag(paras: &[Paragraph], styles: &ResolvedStyleSet, tag: &str, out: &mut
             condense: ps.condense_min_space as i64,
             latin_unit: ps.english_break_unit,
             word_unit: ps.korean_break_unit,
-            squeeze: ps.line_wrap_squeeze,
+            squeeze: ps.line_wrap_squeeze || p.rule_squeeze,
             tabs: ps.tab_stops.iter().map(|t| ((t.position * 75.0).round() as i64, t.tab_type)).collect(),
             default_tab: (ps.default_tab_width * 75.0).round() as i64,
             auto_right: ps.auto_tab_right,
@@ -444,6 +456,16 @@ pub fn diag(paras: &[Paragraph], styles: &ResolvedStyleSet, tag: &str, out: &mut
                 let whole = q == ls;
                 out.push(format!("{}\tRBB\t{}\t{}\t{}\t{}", tag, it[k - 1].ch, it[k].ch, whole as u8, a.latin_unit));
             }
+        }
+        if std::env::var("CLAUDE_RBO").is_ok() && saved.len() == 1 && got.len() > 1 {
+            let total: i64 = it.iter().map(|x| x.width + x.spacing).sum();
+            let spaces = it.iter().filter(|x| x.ch == ' ').count();
+            let sw: i64 = it.iter().filter(|x| x.ch == ' ').map(|x| x.width + x.spacing).sum();
+            let sp: i64 = it.iter().map(|x| x.spacing).sum();
+            let last = it.iter().rev().find(|x| x.ch != '\r' && x.ch != ' ').map_or(' ', |x| x.ch);
+            let sid = it.first().map_or(0, |x| find_active_char_shape(&p.char_shapes, x.pos));
+            let ts = resolved_to_text_style(styles, sid, 0);
+            out.push(format!("{}\tRBO\t{}\t넘침 {} 폭 {} 합 {} 빈칸 {}개 {} 자간합 {} 끝 {} 들여 {} 장평 {:.2} 줄셈 {} 정렬 {:?} 글수 {}", tag, pi, total - a.width, a.width, total, spaces, sw, sp, last, a.indent, ts.ratio, got.len(), ps.alignment, p.text.chars().count()));
         }
         let same = got == saved;
         if !same && std::env::var("CLAUDE_RBW").is_ok() {

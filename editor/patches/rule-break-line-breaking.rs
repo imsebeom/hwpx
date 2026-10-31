@@ -10,11 +10,11 @@ pub(crate) fn is_line_start_forbidden(ch: char) -> bool {
 // [claude-hwpx rule-lead] 맨 앞 개체 줄
     let preserved = reflow_line_segs_inner(
 // ==== replace ====
+    let (rule_w, rule_s) = if paragraph_box.width_hwp() < 1440 { (1440, 0) } else { (paragraph_box.width_hwp(), paragraph_box.effective().start) };
     if styles.rule_lines
         && preserve_prefix_for_edit.is_none()
         && !split_stale_cell_reflow
-        && paragraph_box.is_usable()
-        && rule_break::rule_reflow(para, paragraph_box.width_hwp(), paragraph_box.effective().start, styles)
+        && rule_break::rule_reflow(para, rule_w, rule_s, styles)
     {
         claude_set_line_head_flags(para, styles);
         return false;

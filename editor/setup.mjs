@@ -922,6 +922,9 @@ const RUST_PATCHES = [
     ['rule-break-model-document', 'src/model/document.rs'],
     ['rule-break-raw-provenance', 'src/model/raw_provenance.rs'],
     ['rule-break-document', 'src/document_core/commands/document.rs'],
+    ['rule-break-paragraph', 'src/model/paragraph.rs'],
+    ['rule-break-ir-sweep', 'src/diagnostics/ir_field_sweep.rs'],
+    ['rule-break-parser', 'src/parser/hwpx/section.rs'],
   ].flatMap(([id, file]) => {
     const blocks = fs.readFileSync(path.join(HERE, 'patches', `${id}.rs`), 'utf8').replace(/\r\n/g, '\n')
       .replace(/^\/\/ ==== find ====\n/, '').split('\n// ==== next ====\n').map((b) => b.split('\n// ==== replace ====\n'));
