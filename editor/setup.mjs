@@ -928,6 +928,15 @@ const RUST_PATCHES = [
     ['rule-break-parser', 'src/parser/hwpx/section.rs'],
     ['rule-track-delete', 'src/parser/hwpx/section.rs'],
     ['rule-track-delete-reset', 'src/parser/hwpx/section.rs'],
+    ['rule-form-builder', 'src/paint/builder.rs'],
+    ['rule-form-canvaskit_policy', 'src/renderer/canvaskit_policy.rs'],
+    ['rule-form-renderer', 'src/renderer/skia/renderer.rs'],
+    ['rule-form-scenes', 'src/render_backend/scenes.rs'],
+    ['rule-form-render-tree', 'src/renderer/render_tree.rs'],
+    ['rule-form-paragraph-layout', 'src/renderer/layout/paragraph_layout.rs'],
+    ['rule-form-shape-layout', 'src/renderer/layout/shape_layout.rs'],
+    ['rule-form-svg', 'src/renderer/svg.rs'],
+    ['rule-form-web-canvas', 'src/renderer/web_canvas.rs'],
   ].flatMap(([id, file]) => {
     const blocks = fs.readFileSync(path.join(HERE, 'patches', `${id}.rs`), 'utf8').replace(/\r\n/g, '\n')
       .replace(/^\/\/ ==== find ====\n/, '').split('\n// ==== next ====\n').map((b) => b.split('\n// ==== replace ====\n'));
