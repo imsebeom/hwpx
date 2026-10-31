@@ -232,8 +232,31 @@ def line_notes(p):
                             if st <= pos:
                                 line = i
                         out.setdefault(line, []).append(c)
+            # 개체 안 각주도 쪽 공간을 쓴다
+            if e.find(HP + "pos") is not None:
+                for c in e.iter(HP + "footNote"):
+                    line = 0
+                    for i, st in enumerate(starts):
+                        if st <= pos:
+                            line = i
+                    out.setdefault(line, []).append(c)
             pos += 8
     return out
+
+
+def strict_empty(p):
+    """글자도 개체도 없고 구역, 단 정의 컨트롤만 있을 수 있는 문단"""
+    if R.has_text(p) or R.objects(p):
+        return False
+    for r in p.findall(HP + "run"):
+        for e in r:
+            tag = e.tag.split("}")[1]
+            if tag in ("t", "secPr"):
+                continue
+            if tag == "ctrl" and all(c.tag.endswith("colPr") for c in e):
+                continue
+            return False
+    return True
 
 
 def note_height(doc, n):
@@ -293,8 +316,12 @@ def simulate(doc, sec):
         return used
 
     def fits(top, h, lst=()):
-        return top + h + note_cost(lst) < bh
+        # 각주는 줄을 놓은 뒤 등록하므로 자기 줄 각주는 판정에 넣지 않는다
+        return top + h + note_used < bh
 
+    vis = next(sec.iter(HP + "visibility"), None)
+    hide_on = vis is not None and vis.get("hideFirstEmptyLine") == "1"
+    hidden = {}
     for pi, p in enumerate(ps):
         prev, nxt = doc.para.get(p.get("paraPrIDRef"), (0, 0))
         brk = doc.brk.get(p.get("paraPrIDRef"), {})
@@ -324,6 +351,11 @@ def simulate(doc, sec):
             cur += heights[i] + spacing[i]
         n = len(segs)
         at_top = y == 0 and not floats
+        # 빈 줄 감추기: 안 들어가는 완전히 빈 문단은 쪽마다 둘까지 높이 0 으로 그 쪽에 남는다
+        if hide_on and fit == 0 and not at_top and strict_empty(p) and hidden.get(page, 0) < 2:
+            hidden[page] = hidden.get(page, 0) + 1
+            out[pi] = (page, y + prev, False)
+            continue
         move_all = False
         if fit < n and not at_top:
             if brk.get("keepLines") == "1":
@@ -455,7 +487,11 @@ def simulate(doc, sec):
             if fragmented:
                 cur = floats[-1][1] if i else 0
                 pushed = True
-                if i == 0:
+                # 빈 앵커 줄이거나 첫 조각이 줄 아래에서 시작하면 줄은 앞쪽에 남는다
+                if i == 0 and (
+                    (empty and not any(o.find(HP + "pos").get("treatAsChar") == "1" for o in R.objects(p)) and len(tb.get(0, [])) < 2 and not doc.no_adjust)
+                    or off >= prev + heights[0]
+                ):
                     # 앵커 줄은 앞쪽에 남았다. 새 쪽 커서는 맨 위이고 다음 줄은 조각 바닥에 비킨다(위 간격이 묻힌다)
                     y = 0
                     break
@@ -464,7 +500,7 @@ def simulate(doc, sec):
             own_para = len(tb.get(0, [])) < 2 and any(o.find(HP + "pos").get("vertRelTo") == "PARA" for o in tb.get(0, [])) and not any(
                 o.find(HP + "pos").get("treatAsChar") == "1" for o in R.objects(p)
             )
-            if not (i == 0 and empty and own_para):
+            if not (i == 0 and empty and own_para and not doc.no_adjust):
                 cur = below(cur, heights[i])
                 if i == 0:
                     out[pi] = (page, cur, False)

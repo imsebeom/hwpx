@@ -19,6 +19,52 @@ fn para_spacing(doc: &Document, p: &Paragraph) -> (i32, i32) {
         .unwrap_or((0, 0))
 }
 
+/// 줄 목록. 어울림 개체 옆 조각은 줄 첫 조각(비트 17)만 센다
+fn lines(p: &Paragraph) -> Vec<&crate::model::paragraph::LineSeg> {
+    let v: Vec<_> = p.line_segs.iter().filter(|s| s.tag & (1 << 17) != 0).collect();
+    if v.is_empty() {
+        p.line_segs.iter().collect()
+    } else {
+        v
+    }
+}
+
+/// 빈 앵커 줄도 개체 아래로 미는 호환 설정
+fn no_adjust_anchor(doc: &Document) -> bool {
+    doc.doc_info.hwpx_head_tail.as_deref().is_some_and(|t| t.contains("doNotAdjustEmptyAnchorLine"))
+}
+
+/// 글자도 개체도 없고 구역, 단 정의 컨트롤만 있을 수 있는 문단
+fn strict_empty(p: &Paragraph) -> bool {
+    !has_text(p) && p.controls.iter().all(|c| matches!(c, Control::SectionDef(_) | Control::ColumnDef(_)))
+}
+
+/// 개체 안 각주까지 모아 높이를 낸다
+fn nested_notes(doc: &Document, c: &Control, out: &mut Vec<i32>) {
+    match c {
+        Control::Footnote(f) => out.push(stack(doc, &f.paragraphs).unwrap_or(0)),
+        Control::Table(t) => {
+            for cell in &t.cells {
+                for q in &cell.paragraphs {
+                    for k in &q.controls {
+                        nested_notes(doc, k, out);
+                    }
+                }
+            }
+        }
+        Control::Shape(x) => {
+            if let Some(tb) = x.drawing().and_then(|d| d.text_box.as_ref()) {
+                for q in &tb.paragraphs {
+                    for k in &q.controls {
+                        nested_notes(doc, k, out);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 fn signed(v: u32) -> i32 {
     v as i32
 }
@@ -56,7 +102,7 @@ fn line_height(doc: &Document, p: &Paragraph, i: usize) -> Option<i32> {
             _ => None,
         })
         .collect();
-    if !tacs.is_empty() && i < tacs.len() && p.line_segs.len() == tacs.len() {
+    if !tacs.is_empty() && i < tacs.len() && lines(p).len() == tacs.len() {
         let t = tacs[i];
         // 줄 높이는 표와 그 줄 글자 크기 중 큰 값이다
         let size = p
@@ -74,7 +120,7 @@ fn line_height(doc: &Document, p: &Paragraph, i: usize) -> Option<i32> {
             .max(size),
         );
     }
-    Some(p.line_segs[i].text_height)
+    Some(lines(p)[i].text_height)
 }
 
 /// 문단을 위에서부터 쌓아 내용 바닥을 낸다. 마지막 줄 뒤 간격은 넣지 않는다. 줄 배치가 없으면 None
@@ -84,7 +130,7 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
     let mut floats: Vec<(i32, i32)> = Vec::new();
     for p in paras {
         let (prev, next) = para_spacing(doc, p);
-        if p.line_segs.is_empty() {
+        if lines(p).is_empty() {
             return None;
         }
         let anchor = y;
@@ -124,7 +170,7 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
             empty_anchor = !has_text(p);
         }
         floats.sort();
-        for i in 0..p.line_segs.len() {
+        for i in 0..lines(p).len() {
             let h = line_height(doc, p, i)?;
             let mut top = if i == 0 { y + prev } else { y };
             if !(i == 0 && empty_anchor) {
@@ -135,7 +181,7 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
                 }
             }
             bottom = bottom.max(top + h);
-            y = top + h + p.line_segs[i].line_spacing;
+            y = top + h + lines(p)[i].line_spacing;
         }
         y += next;
     }
@@ -228,7 +274,7 @@ fn cell_lines(doc: &Document, c: &Cell) -> Option<Vec<CellLine>> {
     let mut out = Vec::new();
     for p in &c.paragraphs {
         let (prev, next) = para_spacing(doc, p);
-        if p.line_segs.is_empty() {
+        if lines(p).is_empty() {
             return None;
         }
         // 칸 안 위아래 개체는 앵커 앞에 흐름 단위로 놓는다. 표는 행 단위로 잘리고 그림은 통째다
@@ -254,14 +300,14 @@ fn cell_lines(doc: &Document, c: &Cell) -> Option<Vec<CellLine>> {
                 out.push((m.height as i32 + m.margin.top as i32 + m.margin.bottom as i32, 0, 0));
             }
         }
-        let n = p.line_segs.len();
+        let n = lines(p).len();
         for i in 0..n {
             if floats && i == 0 && !has_text(p) {
                 continue;
             }
             out.push((
                 line_height(doc, p, i)?,
-                p.line_segs[i].line_spacing + if i == n - 1 { next } else { 0 },
+                lines(p)[i].line_spacing + if i == n - 1 { next } else { 0 },
                 if i == 0 { prev } else { 0 },
             ));
         }
@@ -456,7 +502,7 @@ fn control_lines(p: &Paragraph) -> Vec<usize> {
             // 글 없는 문단은 위치가 컨트롤 순번이다
             if p.char_offsets.is_empty() {
                 let off = pos as u32 * 8;
-                return p.line_segs.iter().rposition(|s| s.text_start <= off).unwrap_or(0);
+                return lines(p).iter().rposition(|s| s.text_start <= off).unwrap_or(0);
             }
             let base = if pos == 0 {
                 0
@@ -466,7 +512,7 @@ fn control_lines(p: &Paragraph) -> Vec<usize> {
             };
             last = if last.0 == pos { (pos, last.1 + 8) } else { (pos, 0) };
             let off = base + last.1;
-            p.line_segs.iter().rposition(|s| s.text_start <= off).unwrap_or(0)
+            lines(p).iter().rposition(|s| s.text_start <= off).unwrap_or(0)
         })
         .collect()
 }
@@ -558,12 +604,14 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
     let note_gap = fs.raw_unknown as i32;
     let mut f = Flow { page: 1, y: 0, note_used: 0, floats: Vec::new(), carried: Vec::new(), tops: Vec::new() };
     let mut after_split = false;
+    let mut hidden: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+    let no_adjust = no_adjust_anchor(doc);
     let mut out = Vec::with_capacity(sec.paragraphs.len());
     let ps = &sec.paragraphs;
     for (pi, p) in ps.iter().enumerate() {
         let (prev, next) = para_spacing(doc, p);
         let attr = doc.doc_info.para_shapes.get(p.para_shape_id as usize).map_or(0, |s| s.attr1);
-        if p.line_segs.is_empty() {
+        if lines(p).is_empty() {
             return None;
         }
         let page_break = matches!(p.column_type, ColumnBreakType::Page);
@@ -573,7 +621,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
         if pi > 0 && (page_break || col_break || attr & (1 << 19) != 0) && (f.y > 0 || !f.floats.is_empty()) {
             f.next_page();
         }
-        let n = p.line_segs.len();
+        let n = lines(p).len();
         let mut heights = Vec::with_capacity(n);
         for i in 0..n {
             heights.push(line_height(doc, p, i)?);
@@ -582,9 +630,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
         // 줄마다 각주 높이
         let mut notes: Vec<Vec<i32>> = vec![Vec::new(); n];
         for (ci, c) in p.controls.iter().enumerate() {
-            if let Control::Footnote(fx) = c {
-                notes[lines_of.get(ci).copied().unwrap_or(0).min(n - 1)].push(stack(doc, &fx.paragraphs).unwrap_or(0));
-            }
+            nested_notes(doc, c, &mut notes[lines_of.get(ci).copied().unwrap_or(0).min(n - 1)]);
         }
         let cost = |used: i32, lst: &[i32]| -> i32 {
             let mut u = used;
@@ -596,19 +642,24 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
         let mut ty = f.below(f.y + prev, heights[0]);
         let mut fit = 0;
         let mut cur = ty;
-        let mut seen: Vec<i32> = Vec::new();
         for i in 0..n {
             if i > 0 {
                 cur = f.below(cur, heights[i]);
             }
-            seen.extend(&notes[i]);
-            if cur + heights[i] + cost(f.note_used, &seen) >= bh {
+            // 각주는 줄을 놓은 뒤 등록하므로 자기 줄 각주는 판정에 넣지 않는다
+            if cur + heights[i] + f.note_used >= bh {
                 break;
             }
             fit += 1;
-            cur += heights[i] + p.line_segs[i].line_spacing;
+            cur += heights[i] + lines(p)[i].line_spacing;
         }
         let at_top = f.y == 0 && f.floats.is_empty();
+        // 빈 줄 감추기: 안 들어가는 완전히 빈 문단은 쪽마다 둘까지 높이 0 으로 그 쪽에 남는다
+        if sec.section_def.hide_empty_line && fit == 0 && !at_top && strict_empty(p) && hidden.get(&f.page).copied().unwrap_or(0) < 2 {
+            *hidden.entry(f.page).or_insert(0) += 1;
+            out.push((f.page, f.y + prev));
+            continue;
+        }
         let mut move_all = false;
         if fit < n && !at_top {
             if attr & (1 << 18) != 0 || (attr & (1 << 16) != 0 && (n < 4 || fit <= 1)) || fit == 0 {
@@ -621,7 +672,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
             for q in &ps[pi..] {
                 let aq = doc.doc_info.para_shapes.get(q.para_shape_id as usize).map_or(0, |s| s.attr1);
                 let (pq, nq) = para_spacing(doc, q);
-                if q.line_segs.is_empty() {
+                if lines(q).is_empty() {
                     break;
                 }
                 if aq & (1 << 17) == 0 {
@@ -631,8 +682,8 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                     break;
                 }
                 c2 += pq;
-                for k in 0..q.line_segs.len() {
-                    c2 += line_height(doc, q, k)? + q.line_segs[k].line_spacing;
+                for k in 0..lines(q).len() {
+                    c2 += line_height(doc, q, k)? + lines(q)[k].line_spacing;
                 }
                 c2 += nq;
             }
@@ -679,11 +730,13 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
             let base = if i == 0 { cur - prev } else { cur };
             let mut fragmented = false;
             let mut own_carried = false;
+            let mut last_off = 0;
             for &ci in &tb[i] {
                 let c = &p.controls[ci];
                 let cm = object_common(c)?;
                 let (a, b) = object_box(doc, c, cm);
                 let off = signed(cm.vertical_offset).max(0);
+                last_off = off;
                 let tbl = if let Control::Table(t) = c { Some(&**t) } else { None };
                 // 위 캡션은 표 위에 놓이므로 표 위치에 더한다
                 let top_cap = tbl.filter(|t| t.caption.as_ref().is_some_and(|c| matches!(c.direction, CaptionDirection::Top))).map_or(0, |t| caption_extra(doc, t));
@@ -783,7 +836,8 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
             }
             if fragmented {
                 cur = if i > 0 { f.floats.last().map_or(0, |v| v.1) } else { 0 };
-                if i == 0 {
+                // 빈 앵커 줄이거나 첫 조각이 줄 아래에서 시작하면 줄은 앞쪽에 남는다
+                if i == 0 && ((empty && !has_tac && tb[0].len() < 2 && !no_adjust) || last_off >= prev + heights[0]) {
                     // 앵커 줄은 앞쪽에 남았다. 새 쪽 커서는 맨 위이고 다음 줄은 조각 바닥에 비킨다
                     f.y = 0;
                     whole_moved = n == 1;
@@ -795,13 +849,13 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
             let own_para = tb[0].len() < 2 && tb[0].iter().any(|&ci| {
                 object_common(&p.controls[ci]).is_some_and(|m| matches!(m.vert_rel_to, VertRelTo::Para))
             }) && !has_tac;
-            if !(i == 0 && empty && own_para) {
+            if !(i == 0 && empty && own_para && !no_adjust) {
                 cur = f.below(cur, heights[i]);
                 if i == 0 {
                     out[pi] = (f.page, cur);
                 }
             }
-            if cur + heights[i] + cost(f.note_used, &notes[i]) >= bh && (i > 0 || cur > 0) {
+            if cur + heights[i] + f.note_used >= bh && (i > 0 || cur > 0) {
                 f.next_page();
                 cur = 0;
                 if i == 0 {
@@ -818,7 +872,7 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
                 }
             }
             f.note_used = cost(f.note_used, &notes[i]);
-            f.y = cur + heights[i] + p.line_segs[i].line_spacing;
+            f.y = cur + heights[i] + lines(p)[i].line_spacing;
             cur = f.y;
         }
         if whole_moved {

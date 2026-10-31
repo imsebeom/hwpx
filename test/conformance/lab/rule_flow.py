@@ -37,6 +37,7 @@ class Doc:
                 else {}
             )
             self.para[pp.get("id")] = (d.get("prev", 0), d.get("next", 0))
+        self.no_adjust = b"doNotAdjustEmptyAnchorLine" in z.read("Contents/header.xml")
         self.brk = {}
         for pp in etree.fromstring(z.read("Contents/header.xml")).iter(HH + "paraPr"):
             b = pp.find(HH + "breakSetting")
@@ -53,7 +54,8 @@ class Doc:
 
 
 def lines(p):
-    return p.findall(f"{HP}linesegarray/{HP}lineseg")
+    """줄 목록. 어울림 개체 옆 조각은 줄 첫 조각(비트 17)만 센다"""
+    return [s for s in p.findall(f"{HP}linesegarray/{HP}lineseg") if int(s.get("flags", "131072")) & 0x20000]
 
 
 def objects(p):
