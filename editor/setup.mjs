@@ -931,6 +931,15 @@ const RUST_PATCHES = [
     ['rule-text-layout', 'src/renderer/layout.rs'],
     ['rule-text-entry', 'src/renderer/layout/paragraph_layout.rs'],
     ['rule-table-x', 'src/renderer/layout/table_layout.rs'],
+    ['rule-table-model', 'src/model/table.rs'],
+    ['rule-table-frag', 'src/model/paragraph.rs'],
+    ['rule-table-object-ops', 'src/document_core/commands/object_ops/table.rs'],
+    ['rule-table-html-import', 'src/document_core/html_table_import.rs'],
+    ['rule-table-scaffold', 'src/scaffold/builder.rs'],
+    ['rule-table-sweep', 'src/diagnostics/ir_field_sweep.rs'],
+    ['rule-table-mod', 'src/renderer/layout.rs'],
+    ['rule-table-full', 'src/renderer/layout/table_layout.rs'],
+    ['rule-table-partial', 'src/renderer/layout/table_partial.rs'],
     ['rule-text-no-tail-patch', 'src/document_core/queries/rendering.rs'],
     ['rule-text-no-tail-patch-test', 'src/wasm_api/tests.rs'],
     ['rule-master-flow', 'src/renderer/layout.rs'],
@@ -954,10 +963,11 @@ const RUST_PATCHES = [
 const builtMark = path.join(pkgDir, '.claude-patched');
 const builtIds = fs.existsSync(builtMark) ? fs.readFileSync(builtMark, 'utf8') : '';
 // 규칙 코어는 패치 번호가 없으니 내용 해시로 다시 빌드할지 정한다
-const ruleCoreMark = `rule-core-${createHash('sha256').update(fs.readFileSync(path.join(HERE, 'patches', 'rule_flow_core.rs.txt'))).update(fs.readFileSync(path.join(HERE, 'patches', 'rule_break_core.rs.txt'))).update(fs.readFileSync(path.join(HERE, 'patches', 'rule_text_core.rs.txt'))).digest('hex').slice(0, 16)}`;
+const ruleCoreMark = `rule-core-${createHash('sha256').update(fs.readFileSync(path.join(HERE, 'patches', 'rule_flow_core.rs.txt'))).update(fs.readFileSync(path.join(HERE, 'patches', 'rule_break_core.rs.txt'))).update(fs.readFileSync(path.join(HERE, 'patches', 'rule_text_core.rs.txt'))).update(fs.readFileSync(path.join(HERE, 'patches', 'rule_table_core.rs.txt'))).digest('hex').slice(0, 16)}`;
 if (hasRust && (RUST_PATCHES.some((p) => !builtIds.includes(p.id)) || !builtIds.includes(ruleCoreMark))) {
   fs.copyFileSync(path.join(HERE, 'patches', 'rule_break_core.rs.txt'), path.join(RHWP, 'src/renderer/composer/rule_break.rs'));
   fs.copyFileSync(path.join(HERE, 'patches', 'rule_text_core.rs.txt'), path.join(RHWP, 'src/renderer/layout/rule_text.rs'));
+  fs.copyFileSync(path.join(HERE, 'patches', 'rule_table_core.rs.txt'), path.join(RHWP, 'src/renderer/layout/rule_table.rs'));
   fs.copyFileSync(path.join(HERE, 'patches', 'rule_flow_core.rs.txt'), path.join(RHWP, 'src/renderer/rule_flow.rs'));   // 규칙 코어
   for (const p of RUST_PATCHES) {
     const f = path.join(RHWP, p.file);
