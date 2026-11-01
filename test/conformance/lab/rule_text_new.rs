@@ -201,6 +201,14 @@ impl LayoutEngine {
                 let w = *rel.last().unwrap_or(&0.0);
                 let style = resolved_to_text_style(styles, r.char_style_id, r.lang_index);
                 let border = styles.char_styles.get(r.char_style_id as usize).map_or(0, |c| c.border_fill_id);
+                // 문단 세로 정렬: 줄 기록의 기준선은 맞춤 자리이고 글자 기준선은 글자 크기의 85% 다
+                let size = styles.char_styles.get(r.char_style_id as usize).map_or(h, |c| c.font_size);
+                let base = match ps.vertical_alignment {
+                    1 => size * 0.85,
+                    2 => h / 2.0 + size * 0.35,
+                    3 => h - size * 0.15,
+                    _ => base,
+                };
                 let node = RenderNode::new(
                     tree.next_id(),
                     RenderNodeType::TextRun(TextRunNode {

@@ -139,24 +139,6 @@ pub struct RuleFragCell {
             ("\nfn cellzone_diagonal_fully_overridden_by_cells(", "\npub(super) fn cellzone_diagonal_fully_overridden_by_cells("),
         ],
     ),
-    "rule-table-deferred": (
-        "src/document_core/queries/rendering.rs",
-        [
-            (
-                """        self.pagination[section_index] = result;
-        self.fill_rule_pos();
-""",
-                """        // [claude-hwpx rule-table] 미룬 쪽 나누기도 전체 쪽 나누기와 같은 규칙 항목을 게시한다
-        let mut result = result;
-        if matches!(self.source_format, crate::parser::FileFormat::Hwpx) && std::env::var("CLAUDE_NO_RULE_PAGES").is_err() {
-            crate::renderer::rule_flow::rebucket_pages(&self.document, &self.document.sections[section_index], &mut result);
-        }
-        self.pagination[section_index] = result;
-        self.fill_rule_pos();
-""",
-            ),
-        ],
-    ),
     "rule-table-edit": (
         "src/document_core/commands/text_editing.rs",
         [
@@ -228,6 +210,152 @@ pub struct RuleFragCell {
             }
 """,
             ),
+        ],
+    ),
+    "rule-table-pages": (
+        "src/document_core/queries/rendering.rs",
+        [
+            ("""            let mut result = if use_paginator {
+""", """            // [claude-hwpx rule-pages] HWPX 는 규칙 코어가 쪽을 만든다. 다단과 미주 구역만 옛 조판이다
+            let rule_result = if matches!(self.source_format, crate::parser::FileFormat::Hwpx) {
+                let layout = crate::renderer::page_layout::PageLayoutInfo::from_page_def(&section.section_def.page_def, &column_def, self.dpi);
+                crate::renderer::rule_flow::rule_pages(&self.document, section, idx, &layout)
+            } else {
+                None
+            };
+            let mut result = if let Some(r) = rule_result {
+                r
+            } else if use_paginator {
+"""),
+            ("""if matches!(self.source_format, crate::parser::FileFormat::Hwpx) && std::env::var("CLAUDE_NO_RULE_PAGES").is_err() {
+                crate::renderer::rule_flow::rebucket_pages(&self.document, section, &mut result);
+            }
+""", ""),
+        ],
+    ),
+    "rule-table-typeset-pub": (
+        "src/renderer/typeset.rs",
+        [
+            ("    fn finalize_pages(\n", "    pub(crate) fn finalize_pages(\n"),
+            ("""    fn collect_header_footer_controls(""", """    pub(crate) fn collect_header_footer_controls("""),
+        ],
+    ),
+    "rule-table-valign": (
+        "src/renderer/style_resolver.rs",
+        [
+            ("""    /// HWPX 문서: 줄을 규칙 코어로 나눈다
+    pub rule_lines: bool,
+}
+""", """    /// HWPX 문서: 줄을 규칙 코어로 나눈다
+    pub rule_lines: bool,
+    /// 문단 세로 정렬(attr1 비트 20-21): 0 기준선, 1 위, 2 가운데, 3 아래
+    pub vertical_alignment: u8,
+}
+"""),
+            ("""            font_line_height: false,
+            rule_lines: false,
+""", """            font_line_height: false,
+            rule_lines: false,
+            vertical_alignment: 0,
+"""),
+            ("""        font_line_height: (ps.attr1 >> 22) & 1 != 0,
+        rule_lines: false,
+""", """        font_line_height: (ps.attr1 >> 22) & 1 != 0,
+        rule_lines: false,
+        vertical_alignment: ((ps.attr1 >> 20) & 3) as u8,
+"""),
+        ],
+    ),
+    "rule-table-job": (
+        "src/document_core/mod.rs",
+        [("""    pub(crate) renderer_job: ResumableTablePaginationJob,
+    pub(crate) measured: MeasuredSection,
+""", """    /// HWPX 평범한 구역은 None: 규칙 코어가 끝에 한 번에 만든다
+    pub(crate) renderer_job: Option<ResumableTablePaginationJob>,
+    /// 규칙 경로의 남은 조각 수
+    pub(crate) rule_left: usize,
+    pub(crate) measured: MeasuredSection,
+""")],
+    ),
+    "rule-table-deferred2": (
+        "src/document_core/queries/rendering.rs",
+        [
+            ("""        let typesetter = TypesetEngine::new(self.dpi);
+        let Some(renderer_job) = typesetter.begin_resumable_table_pagination(
+""", """        // [claude-hwpx rule-pages] 평범한 HWPX 구역은 옛 조판을 돌리지 않고 끝에 규칙 결과를 게시한다
+        if matches!(self.source_format, crate::parser::FileFormat::Hwpx) && crate::renderer::rule_flow::plain_section(section) {
+            let rule_left = section.paragraphs.get(descriptor.para_index).map_or(1, |p| crate::renderer::rule_flow::table_fragment_count(p, descriptor.control_index));
+            self.pending_pagination_job = Some(PendingPaginationJob {
+                descriptor: descriptor.clone(),
+                renderer_job: None,
+                rule_left,
+                measured,
+            });
+            return DeferredPaginationStepResult {
+                state: DeferredPaginationJobState::Pending,
+                revision: descriptor.revision,
+                fragments_processed: 0,
+                page_count: self.page_count(),
+            };
+        }
+        let typesetter = TypesetEngine::new(self.dpi);
+        let Some(renderer_job) = typesetter.begin_resumable_table_pagination(
+"""),
+            ("""            descriptor: descriptor.clone(),
+            renderer_job,
+            measured,
+""", """            descriptor: descriptor.clone(),
+            renderer_job: Some(renderer_job),
+            rule_left: 0,
+            measured,
+"""),
+            ("""        let (paragraph_index, control_index) =
+            TypesetEngine::resumable_table_target(&pending.renderer_job);
+        let step = {
+""", """        // [claude-hwpx rule-pages] 규칙 경로: 조각 수만큼 나눠 돌려주고 끝에 규칙 결과를 게시한다
+        let mut rule_processed = 0;
+        if pending.renderer_job.is_none() {
+            let n = fragment_budget.max(1).min(pending.rule_left.max(1));
+            pending.rule_left = pending.rule_left.saturating_sub(n);
+            if pending.rule_left > 0 {
+                self.pending_pagination_job = Some(pending);
+                return DeferredPaginationStepResult {
+                    state: DeferredPaginationJobState::Pending,
+                    revision,
+                    fragments_processed: n,
+                    page_count: self.page_count(),
+                };
+            }
+            rule_processed = n;
+        }
+        let (paragraph_index, control_index) = pending
+            .renderer_job
+            .as_ref()
+            .map_or((pending.descriptor.para_index, pending.descriptor.control_index), TypesetEngine::resumable_table_target);
+        let step = if pending.renderer_job.is_none() {
+            crate::renderer::typeset::ResumablePaginationStep { complete: true, fragments_processed: rule_processed }
+        } else {
+"""),
+            ("""            TypesetEngine::new(self.dpi).step_resumable_table_pagination(
+                &mut pending.renderer_job,
+""", """            TypesetEngine::new(self.dpi).step_resumable_table_pagination(
+                pending.renderer_job.as_mut().expect("옛 조판 잡"),
+"""),
+            ("""            let Some(mut result) = TypesetEngine::new(self.dpi).finish_resumable_table_pagination(
+                pending.renderer_job,
+                &section.paragraphs,
+                section_index,
+            ) else {
+""", """            let finished = match pending.renderer_job {
+                Some(job) => TypesetEngine::new(self.dpi).finish_resumable_table_pagination(job, &section.paragraphs, section_index),
+                None => {
+                    let column_def = Self::find_initial_column_def(&section.paragraphs);
+                    let layout = PageLayoutInfo::from_page_def(&section.section_def.page_def, &column_def, self.dpi);
+                    crate::renderer::rule_flow::rule_pages(&self.document, section, section_index, &layout)
+                }
+            };
+            let Some(mut result) = finished else {
+"""),
         ],
     ),
     "rule-table-tests": (
@@ -337,7 +465,9 @@ for pid, (rel, blocks) in BLOCKS.items():
     text = raw.replace("\r\n", "\n")
     for find, rep in blocks:
         bare = find.removeprefix(ALL)
-        if rep in text:
+        if rep and rep in text:
+            continue
+        if not rep and bare not in text:
             continue
         n = text.count(bare)
         assert n >= 1 and (find.startswith(ALL) or n == 1), (pid, bare[:60], n)
@@ -354,6 +484,9 @@ for pid, (rel, blocks) in BLOCKS.items():
 core = LAB / "rule_table_new.rs"
 shutil.copyfile(core, PATCHES / "rule_table_core.rs.txt")
 shutil.copyfile(core, RHWP / "src/renderer/layout/rule_table.rs")
+text_core = LAB / "rule_text_new.rs"
+shutil.copyfile(text_core, PATCHES / "rule_text_core.rs.txt")
+shutil.copyfile(text_core, RHWP / "src/renderer/layout/rule_text.rs")
 flow = LAB / "rule_flow_new.rs"
 shutil.copyfile(flow, PATCHES / "rule_flow_core.rs.txt")
 shutil.copyfile(flow, RHWP / "src/renderer/rule_flow.rs")

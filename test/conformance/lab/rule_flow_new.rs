@@ -1098,8 +1098,145 @@ pub fn simulate_section(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32,
     simulate_full(doc, sec).map(|x| (x.0, x.1, x.2))
 }
 
+/// 미주가 있거나 다단인 구역은 아직 코어가 받지 않는다
+pub fn plain_section(sec: &Section) -> bool {
+    fn clean(ps: &[Paragraph]) -> bool {
+        ps.iter().all(|p| {
+            p.controls.iter().all(|c| match c {
+                Control::Endnote(_) => false,
+                Control::ColumnDef(d) => d.column_count <= 1,
+                Control::Table(t) => t.cells.iter().all(|k| clean(&k.paragraphs)),
+                _ => true,
+            })
+        })
+    }
+    clean(&sec.paragraphs)
+}
+
+/// 본문 문단의 각주를 쪽마다 모은다. 표 칸 안 각주는 표 첫 조각 쪽이다
+fn collect_notes(sec: &Section, tops: &[RuleTop], line_pages: &[Vec<u32>], page_count: u32) -> Vec<Vec<crate::renderer::pagination::FootnoteRef>> {
+    use crate::renderer::pagination::{FootnoteRef, FootnoteSource};
+    let mut out = vec![Vec::new(); page_count as usize];
+    for (pi, p) in sec.paragraphs.iter().enumerate() {
+        let pages = line_pages.get(pi);
+        let ctl = control_lines(p);
+        for (ci, c) in p.controls.iter().enumerate() {
+            let line_page = pages.and_then(|v| v.get(ctl.get(ci).copied().unwrap_or(0)).or(v.first())).copied().unwrap_or(1);
+            let idx = |pg: u32| (pg.max(1) as usize - 1).min(page_count as usize - 1);
+            match c {
+                Control::Footnote(f) => {
+                    out[idx(line_page)].push(FootnoteRef { number: f.number, source: FootnoteSource::Body { para_index: pi, control_index: ci }, fragment: None });
+                }
+                Control::Table(t) => {
+                    let pg = tops.iter().find(|x| x.0 == pi && x.1 == ci).map_or(line_page, |x| x.2);
+                    for (cell_index, cell) in t.cells.iter().enumerate() {
+                        for (cell_para_index, q) in cell.paragraphs.iter().enumerate() {
+                            for (cell_control_index, k) in q.controls.iter().enumerate() {
+                                if let Control::Footnote(f) = k {
+                                    out[idx(pg)].push(FootnoteRef {
+                                        number: f.number,
+                                        source: FootnoteSource::TableCell { para_index: pi, table_control_index: ci, cell_index, cell_para_index, cell_control_index },
+                                        fragment: None,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                Control::Shape(s) => {
+                    if let Some(tb) = s.drawing().and_then(|d| d.text_box.as_ref()) {
+                        for (tb_para_index, q) in tb.paragraphs.iter().enumerate() {
+                            for (tb_control_index, k) in q.controls.iter().enumerate() {
+                                if let Control::Footnote(f) = k {
+                                    out[idx(line_page)].push(FootnoteRef {
+                                        number: f.number,
+                                        source: FootnoteSource::ShapeTextBox { para_index: pi, shape_control_index: ci, tb_para_index, tb_control_index },
+                                        fragment: None,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// 나뉜 표의 조각 수. 나뉘지 않으면 1
+pub fn table_fragment_count(p: &Paragraph, ci: usize) -> usize {
+    p.rule_split.iter().find(|f| f.0 == ci).map_or(1, |f| f.5.len().max(1))
+}
+
+/// 구역의 쪽 결과를 규칙으로 만든다. 코어가 받지 않는 구역은 None
+pub fn rule_pages(doc: &Document, sec: &Section, section_index: usize, layout: &crate::renderer::page_layout::PageLayoutInfo) -> Option<crate::renderer::pagination::PaginationResult> {
+    use crate::renderer::pagination::{ColumnContent, PageContent, PaginationResult};
+    if !plain_section(sec) {
+        if std::env::var("CLAUDE_RDEP").is_ok() {
+            println!("RDEP\tskip\t{}", section_index);
+        }
+        return None;
+    }
+    let (page_count, _, tops, line_pages, hidden) = simulate_full(doc, sec)?;
+    if std::env::var("CLAUDE_RDEP").is_ok() {
+        println!("RDEP\tok\t{}", page_count);
+    }
+    let items = direct_items(sec, page_count, &tops, &line_pages);
+    let notes = collect_notes(sec, &tops, &line_pages, page_count);
+    let mut pages: Vec<PageContent> = items
+        .into_iter()
+        .zip(notes)
+        .enumerate()
+        .map(|(i, (items, footnotes))| PageContent {
+            page_index: i as u32,
+            page_number: 0,
+            page_number_restarted: false,
+            section_index,
+            layout: layout.clone(),
+            column_contents: vec![ColumnContent {
+                column_index: 0,
+                start_height: 0.0,
+                endnote_flow: false,
+                items,
+                zone_layout: None,
+                zone_y_offset: 0.0,
+                wrap_around_paras: Vec::new(),
+                used_height: 0.0,
+                wrap_anchors: std::collections::HashMap::new(),
+                overlay_continuations: Vec::new(),
+                overlay_cuts: Vec::new(),
+            }],
+            active_header: None,
+            active_footer: None,
+            page_number_pos: None,
+            page_hide: None,
+            footnotes,
+            active_master_page: None,
+            extra_master_pages: Vec::new(),
+            ladder_band_tables: Vec::new(),
+        })
+        .collect();
+    let (hf, pos, numbers, hides) = crate::renderer::typeset::TypesetEngine::collect_header_footer_controls(&sec.paragraphs, section_index);
+    crate::renderer::typeset::TypesetEngine::finalize_pages(&mut pages, &hf, &pos, &numbers, &hides, section_index);
+    Some(PaginationResult {
+        pages,
+        wrap_around_paras: Vec::new(),
+        hidden_empty_paras: hidden,
+        pre_emitted_host_paras: std::collections::HashSet::new(),
+        pre_emitted_host_heights: std::collections::HashMap::new(),
+        endnotes: Vec::new(),
+        endnote_paragraphs: Vec::new(),
+        endnote_para_sources: Vec::new(),
+        endnote_between_notes_hu: 0,
+        endnote_separator_above_hu: 0,
+        endnote_separator_below_hu: 0,
+    })
+}
+
 /// 위에 더해 문단 줄마다 놓인 쪽을 낸다
-fn simulate_full(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>, Vec<RuleTop>, Vec<Vec<u32>>)> {
+fn simulate_full(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>, Vec<RuleTop>, Vec<Vec<u32>>, std::collections::HashSet<usize>)> {
     let pd = &sec.section_def.page_def;
     let paper_h = if pd.landscape { pd.width } else { pd.height } as i32;
     let bh = paper_h - (pd.margin_top + pd.margin_bottom + pd.margin_header + pd.margin_footer) as i32;
@@ -1114,6 +1251,7 @@ fn simulate_full(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>,
     let mut f = Flow { page: 1, y: 0, note_used: 0, floats: Vec::new(), carried: Vec::new(), tops: Vec::new(), squares: Vec::new(), col_w };
     let mut after_split = false;
     let mut hidden: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+    let mut hidden_paras = std::collections::HashSet::new();
     let no_adjust = no_adjust_anchor(doc);
     let mut out = Vec::with_capacity(sec.paragraphs.len());
     let mut line_pages: Vec<Vec<u32>> = Vec::with_capacity(sec.paragraphs.len());
@@ -1167,6 +1305,7 @@ fn simulate_full(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>,
         // 빈 줄 감추기: 안 들어가는 완전히 빈 문단은 쪽마다 둘까지 높이 0 으로 그 쪽에 남는다
         if sec.section_def.hide_empty_line && fit == 0 && !at_top && strict_empty(p) && hidden.get(&f.page).copied().unwrap_or(0) < 2 {
             *hidden.entry(f.page).or_insert(0) += 1;
+            hidden_paras.insert(pi);
             out.push((f.page, f.y + prev));
             line_pages.push(vec![f.page]);
             continue;
@@ -1407,7 +1546,7 @@ fn simulate_full(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>,
         f.y += next;
     }
     let tops = std::mem::take(&mut f.tops);
-    Some((f.page, out, tops, line_pages))
+    Some((f.page, out, tops, line_pages, hidden_paras))
 }
 
 /// 행마다 높이(칸 간격 제외). 위에서부터 확정한다
@@ -1643,128 +1782,4 @@ fn direct_items(
     out
 }
 
-/// 옛 조판의 항목을 규칙이 정한 쪽으로 옮긴다. 항목(그리기 정보)은 그대로 쓴다
-pub fn rebucket_pages(doc: &Document, sec: &Section, result: &mut crate::renderer::pagination::PaginationResult) {
-    use crate::renderer::pagination::{FootnoteSource, PageItem};
-    let dep = std::env::var("CLAUDE_RDEP").is_ok();
-    if result.pages.is_empty()
-        || !result.endnotes.is_empty()
-        || result.pages.iter().any(|p| p.column_contents.len() != 1 || p.column_contents[0].zone_layout.is_some())
-    {
-        if dep {
-            println!("RDEP\tskip\t{}\t{}\t{}", result.pages.len(), result.endnotes.len(), result.pages.iter().filter(|p| p.column_contents.len() != 1 || p.column_contents[0].zone_layout.is_some()).count());
-        }
-        return;
-    }
-    let Some((page_count, _, tops, line_pages)) = simulate_full(doc, sec) else {
-        if dep {
-            println!("RDEP\tnone\t{}", result.pages.len());
-        }
-        return;
-    };
-    if dep {
-        println!("RDEP\tok\t{}\t{}\t{}\t{}", page_count, result.wrap_around_paras.len(), result.hidden_empty_paras.len(), result.pre_emitted_host_paras.len());
-    }
-    let table_page = |pi: usize, ci: usize| tops.iter().find(|t| t.0 == pi && t.1 == ci).map(|t| t.2);
-    let para_page = |pi: usize| line_pages.get(pi).and_then(|v| v.first().copied());
-    let mut buckets: Vec<Vec<PageItem>> = vec![Vec::new(); page_count as usize];
-    let mut put = |b: &mut Vec<Vec<PageItem>>, page: u32, item: PageItem| {
-        let i = (page.max(1) as usize - 1).min(page_count as usize - 1);
-        b[i].push(item);
-    };
-    let mut seen_para = std::collections::HashSet::new();
-    let mut frag_no: std::collections::HashMap<(usize, usize), u32> = std::collections::HashMap::new();
-    let mut footnotes = vec![Vec::new(); page_count as usize];
-    for page in &result.pages {
-        for col in &page.column_contents {
-            for item in &col.items {
-                match item {
-                    PageItem::FullParagraph { para_index } | PageItem::PartialParagraph { para_index, .. } => {
-                        if !seen_para.insert(*para_index) {
-                            continue;
-                        }
-                        let Some(pages) = line_pages.get(*para_index) else { continue };
-                        if pages.first() == pages.last() {
-                            put(&mut buckets, pages.first().copied().unwrap_or(1), PageItem::FullParagraph { para_index: *para_index });
-                        } else {
-                            let mut a = 0;
-                            while a < pages.len() {
-                                let mut e = a + 1;
-                                while e < pages.len() && pages[e] == pages[a] {
-                                    e += 1;
-                                }
-                                put(&mut buckets, pages[a], PageItem::PartialParagraph { para_index: *para_index, start_line: a, end_line: e });
-                                a = e;
-                            }
-                        }
-                    }
-                    PageItem::Table { para_index, control_index } => {
-                        let pg = table_page(*para_index, *control_index).or(para_page(*para_index)).unwrap_or(1);
-                        put(&mut buckets, pg, item.clone());
-                    }
-                    PageItem::PartialTable { para_index, control_index, .. } => {
-                        let k = frag_no.entry((*para_index, *control_index)).or_insert(0);
-                        let pg = table_page(*para_index, *control_index).or(para_page(*para_index)).unwrap_or(1) + *k;
-                        *k += 1;
-                        put(&mut buckets, pg, item.clone());
-                    }
-                    PageItem::Shape { para_index, .. } => {
-                        put(&mut buckets, para_page(*para_index).unwrap_or(1), item.clone());
-                    }
-                    other => put(&mut buckets, page_count, other.clone()),
-                }
-            }
-        }
-        for n in &page.footnotes {
-            let (pi, _) = match &n.source {
-                FootnoteSource::Body { para_index, control_index } => (*para_index, *control_index),
-                FootnoteSource::TableCell { para_index, table_control_index, .. } => (*para_index, *table_control_index),
-                #[allow(unreachable_patterns)]
-                _ => (usize::MAX, 0),
-            };
-            let pg = para_page(pi).unwrap_or(page.page_index + 1 - result.pages[0].page_index);
-            footnotes[(pg.max(1) as usize - 1).min(page_count as usize - 1)].push(n.clone());
-        }
-    }
-    if std::env::var("CLAUDE_OLD_ITEMS").is_err() {
-        let direct = direct_items(sec, page_count, &tops, &line_pages);
-        if dep {
-            // 옛 조각을 쓰는 표: 쪽 항목에 규칙 조각 아닌 나뉜 표가 있으면 적는다
-            for page in &direct {
-                for item in page {
-                    if let PageItem::PartialTable { para_index, control_index, .. } = item {
-                        if !sec.paragraphs[*para_index].rule_split.iter().any(|f| f.0 == *control_index) {
-                            println!("RDEP\toldsplit\t{}\t{}", para_index, control_index);
-                        }
-                    }
-                }
-            }
-        }
-        for (i, items) in direct.into_iter().enumerate() {
-            // 미주 구분선 같은 그 밖의 항목은 옛 조판 것을 둔다
-            let rest: Vec<PageItem> = buckets[i]
-                .iter()
-                .filter(|x| !matches!(x, PageItem::FullParagraph { .. } | PageItem::PartialParagraph { .. } | PageItem::Table { .. } | PageItem::PartialTable { .. } | PageItem::Shape { .. }))
-                .cloned()
-                .collect();
-            buckets[i] = items;
-            buckets[i].extend(rest);
-        }
-    }
-    let _ = doc;
-    let first_index = result.pages[0].page_index;
-    let first_number = result.pages[0].page_number;
-    let mut new_pages = Vec::with_capacity(page_count as usize);
-    for (i, items) in buckets.into_iter().enumerate() {
-        let mut pg = result.pages[i.min(result.pages.len() - 1)].clone();
-        if i >= result.pages.len() {
-            pg.page_index = first_index + i as u32;
-            pg.page_number = first_number + i as u32;
-        }
-        pg.column_contents[0].items = items;
-        pg.footnotes = std::mem::take(&mut footnotes[i]);
-        new_pages.push(pg);
-    }
-    result.pages = new_pages;
-}
 
