@@ -1061,6 +1061,13 @@ struct Flow {
     page_notes: bool,
     /// 쪽과 묶음 바닥마다 균형 시험 높이: ((쪽, base), (시험 높이, 원래 최대))
     balance: BalanceMap,
+    /// 통단, 오른쪽 단 각주: 쪽마다 예약한 높이(다시 흘려 맞춘다)
+    note_reserve: std::collections::HashMap<u32, i32>,
+    /// 지금 쪽에 쌓인 각주 높이
+    page_note_h: i32,
+    /// 0 단마다, 1 통단, 2 오른쪽 단
+    note_mode: u8,
+    reserve_dirty: bool,
 }
 
 type BalanceMap = std::collections::HashMap<(u32, i32), (i32, i32)>;
@@ -1092,11 +1099,32 @@ impl Flow {
         };
         if s.page != c.page {
             self.page_notes = false;
+            self.check_reserve(c.page);
+            self.page_note_h = 0;
         }
         self.slots.push(s);
         self.bottoms.push(0);
         self.page += 1;
         self.set_limit();
+    }
+
+    /// 쪽을 떠날 때 쌓인 각주 높이가 예약과 다르면 다시 흘린다
+    fn check_reserve(&mut self, page: u32) {
+        if self.note_mode != 0 && self.note_reserve.get(&page).copied().unwrap_or(0) != self.page_note_h {
+            self.note_reserve.insert(page, self.page_note_h);
+            self.reserve_dirty = true;
+        }
+    }
+
+    /// 지금 단 판정에 들 각주 높이
+    fn reserved_here(&self) -> i32 {
+        let s = self.slot();
+        let r = self.note_reserve.get(&s.page).copied().unwrap_or(0);
+        match self.note_mode {
+            1 => r,
+            2 if s.col + 1 == self.cols => r,
+            _ => 0,
+        }
     }
 
     fn mark(&mut self, bottom: i32) {
@@ -1112,7 +1140,7 @@ impl Flow {
         self.step_slot(new_page);
         self.floats.clear();
         self.squares.clear();
-        self.note_used = 0;
+        self.note_used = self.reserved_here();
         self.y = 0;
         for (extra, bot, rec) in std::mem::take(&mut self.carried) {
             for _ in 0..extra {
@@ -1348,18 +1376,14 @@ pub fn rule_pages(doc: &Document, sec: &Section, section_index: usize, layout: &
     for pn in 1..=page_count {
         let mut column_contents = Vec::new();
         let mut footnotes = Vec::new();
-        let mut note_cols: Vec<(usize, f64, f64)> = Vec::new();
+        let mut note_slots: Vec<(usize, usize)> = Vec::new();
         for (si, s) in sim.slots.iter().enumerate() {
             if s.page != pn {
                 continue;
             }
             footnotes.extend(slot_notes[si].iter().cloned());
-            // 단마다 그 단 아래에 각주를 놓는다
             if multi && !slot_notes[si].is_empty() {
-                let area = group_layout[s.group].as_ref().and_then(|l| l.column_areas.get(s.col as usize).copied());
-                if let Some(a) = area {
-                    note_cols.push((slot_notes[si].len(), a.x, a.width));
-                }
+                note_slots.push((si, slot_notes[si].len()));
             }
             let it = std::mem::take(&mut items[si]);
             if it.is_empty() {
@@ -1412,7 +1436,7 @@ pub fn rule_pages(doc: &Document, sec: &Section, section_index: usize, layout: &
             section_index,
             layout: {
                 let mut l = layout.clone();
-                l.rule_note_cols = note_cols;
+                l.rule_note_slots = note_slots;
                 l
             },
             column_contents,
@@ -1428,6 +1452,56 @@ pub fn rule_pages(doc: &Document, sec: &Section, section_index: usize, layout: &
     }
     let (hf, pos, numbers, hides) = crate::renderer::typeset::TypesetEngine::collect_header_footer_controls(&sec.paragraphs, section_index);
     crate::renderer::typeset::TypesetEngine::finalize_pages(&mut pages, &hf, &pos, &numbers, &hides, section_index);
+    // 맞쪽 제본은 쪽 번호에 따라 왼쪽 여백이 바뀐다. 단 영역을 그 쪽 번호로 다시 낸다
+    let mode = fs_mode(sec);
+    for pg in &mut pages {
+        let pn = sim.slots.iter().position(|s| s.page == pg.page_index + 1);
+        let _ = pn;
+        let number = pg.page_number;
+        for cc in &mut pg.column_contents {
+            if let Some(z) = cc.zone_layout.as_mut() {
+                let keep = z.rule_col;
+                let group = sim.slots.iter().enumerate().find(|(i, s)| s.page == pg.page_index + 1 && s.col == cc.column_index && keep.is_some_and(|k| *i as u32 - pg.page_index == k.0)).map(|(_, s)| s.group);
+                if let Some(d) = group.and_then(|g| sim.groups[g].as_ref()) {
+                    *z = crate::renderer::page_layout::PageLayoutInfo::from_page_def_for_page(&sec.section_def.page_def, d, 96.0, number);
+                    z.rule_col = keep;
+                }
+            }
+        }
+        // 각주 영역: 단마다, 통단이면 쪽 전체, 오른쪽 단이면 마지막 단
+        let slots = std::mem::take(&mut pg.layout.rule_note_slots);
+        let total: usize = slots.iter().map(|x| x.1).sum();
+        let area_of = |si: usize| -> Option<(f64, f64)> {
+            let s = sim.slots[si];
+            let d = sim.groups[s.group].as_ref()?;
+            let l = crate::renderer::page_layout::PageLayoutInfo::from_page_def_for_page(&sec.section_def.page_def, d, 96.0, number);
+            l.column_areas.get(s.col as usize).map(|a| (a.x, a.width))
+        };
+        let mut cols = Vec::new();
+        match mode {
+            1 => {}
+            2 => {
+                if let Some(&(si, _)) = slots.first() {
+                    let s = sim.slots[si];
+                    let d = sim.groups[s.group].as_ref();
+                    if let Some(d) = d {
+                        let l = crate::renderer::page_layout::PageLayoutInfo::from_page_def_for_page(&sec.section_def.page_def, d, 96.0, number);
+                        if let Some(a) = l.column_areas.last() {
+                            cols.push((total, a.x, a.width));
+                        }
+                    }
+                }
+            }
+            _ => {
+                for &(si, n) in &slots {
+                    if let Some((x, w)) = area_of(si) {
+                        cols.push((n, x, w));
+                    }
+                }
+            }
+        }
+        pg.layout.rule_note_cols = cols;
+    }
     Some(PaginationResult {
         pages,
         wrap_around_paras: Vec::new(),
@@ -1442,6 +1516,57 @@ pub fn rule_pages(doc: &Document, sec: &Section, section_index: usize, layout: &
         endnote_separator_above_hu: shape.separator_above_margin_hu() as i32,
         endnote_separator_below_hu: shape.separator_below_margin_hu() as i32,
     })
+}
+
+/// 각주 놓는 방식: 0 단마다, 1 통단, 2 오른쪽 단
+fn fs_mode(sec: &Section) -> u8 {
+    use crate::model::footnote::FootnotePlacement as P;
+    match sec.section_def.footnote_shape.placement {
+        P::BelowText => 1,
+        P::RightColumn => 2,
+        P::EachColumn => 0,
+    }
+}
+
+/// 줄을 놓이는 단 폭으로 다시 나눈다. 줄을 새로 나누는 문단만, 단 폭이 줄마다 달라질 때만 바뀐다
+pub fn fit_lines_to_columns(doc: &mut Document, si: usize, styles: &crate::renderer::style_resolver::ResolvedStyleSet) {
+    let limit = doc.sections[si].paragraphs.len() * 4 + 8;
+    for _ in 0..limit {
+        let Some(sim) = simulate_full(doc, &doc.sections[si]) else { return };
+        let pd = doc.sections[si].section_def.page_def.clone();
+        let hu = |slot: u32| -> Option<i64> {
+            let s = sim.slots.get(slot as usize - 1)?;
+            let d = sim.groups[s.group].as_ref()?;
+            let l = crate::renderer::page_layout::PageLayoutInfo::from_page_def(&pd, d, 96.0);
+            l.column_areas.get(s.col as usize).map(|a| (a.width * 75.0).round() as i64)
+        };
+        let mut changed = false;
+        for (pi, pages) in sim.line_pages.iter().enumerate() {
+            let p = &doc.sections[si].paragraphs[pi];
+            if p.line_segs_saved || pages.is_empty() {
+                continue;
+            }
+            let Some(ps) = styles.para_styles.get(p.para_shape_id as usize) else { continue };
+            let inset = ((ps.margin_left + ps.margin_right) * 75.0).round() as i64;
+            let want: Vec<i64> = pages.iter().filter_map(|&sl| hu(sl).map(|w| w - inset)).collect();
+            let same = want.len() == pages.len() && p.line_segs.iter().zip(&want).all(|(g, w)| g.segment_width as i64 == *w);
+            if same {
+                continue;
+            }
+            let start = (ps.margin_left * 75.0).round() as i32;
+            let first = want.first().copied().unwrap_or(0) as i32;
+            let q = &mut doc.sections[si].paragraphs[pi];
+            if crate::renderer::composer::rule_break::rule_reflow_lines(q, first, start, &want, styles) {
+                q.rule_lines = q.line_segs.clone();
+                changed = true;
+                // 앞 문단이 정해져야 뒤 문단이 놓일 단이 정해진다
+                break;
+            }
+        }
+        if !changed {
+            return;
+        }
+    }
 }
 
 /// 쌓은 결과. 쪽 자리는 모두 슬롯 번호다
@@ -1470,11 +1595,17 @@ struct RuleNote {
 
 fn simulate_full(doc: &Document, sec: &Section) -> Option<SimOut> {
     let mut balance = BalanceMap::new();
-    loop {
-        if let Some(out) = flow_run(doc, sec, &mut balance)? {
-            return Some(out);
+    let mut reserve = std::collections::HashMap::new();
+    let mut last = None;
+    // 각주 예약은 줄 수가 바뀌면 달라지므로 횟수를 둔다. 끝까지 안 맞으면 마지막 결과를 쓴다
+    for _ in 0..64 {
+        match flow_run(doc, sec, &mut balance, &mut reserve)? {
+            (Some(out), false) => return Some(out),
+            (Some(out), true) => last = Some(out),
+            (None, _) => {}
         }
     }
+    last
 }
 
 fn group_of(d: Option<&crate::model::page::ColumnDef>) -> (u16, ColumnType) {
@@ -1521,12 +1652,14 @@ fn pending_endnotes<'a>(doc: &'a Document, si: usize) -> Vec<(usize, usize, usiz
 }
 
 /// 쌓는다. 균형 때문에 다시 흘려야 하면 Some(None)
-fn flow_run(doc: &Document, sec: &Section, balance: &mut BalanceMap) -> Option<Option<SimOut>> {
+fn flow_run(doc: &Document, sec: &Section, balance: &mut BalanceMap, reserve: &mut std::collections::HashMap<u32, i32>) -> Option<(Option<SimOut>, bool)> {
     let pd = &sec.section_def.page_def;
     let paper_h = if pd.landscape { pd.width } else { pd.height } as i32;
-    let page_h = paper_h - (pd.margin_top + pd.margin_bottom + pd.margin_header + pd.margin_footer) as i32;
+    // 제본: 위아래 제본은 높이에서, 그 밖은 폭에서 뺀다(명세 S3, 사본 g2, g5)
+    let top_bind = matches!(pd.binding, crate::model::page::BindingMethod::TopFlip);
+    let page_h = paper_h - (pd.margin_top + pd.margin_bottom + pd.margin_header + pd.margin_footer) as i32 - if top_bind { pd.margin_gutter as i32 } else { 0 };
     let width = if pd.landscape { pd.height } else { pd.width } as i32;
-    let margin_x = (pd.margin_left + pd.margin_gutter) as i32;
+    let margin_x = (pd.margin_left + if top_bind { 0 } else { pd.margin_gutter }) as i32;
     let col_w = width - margin_x - pd.margin_right as i32;
     let margin_top = (pd.margin_top + pd.margin_header) as i32;
     let fs = &sec.section_def.footnote_shape;
@@ -1556,7 +1689,20 @@ fn flow_run(doc: &Document, sec: &Section, balance: &mut BalanceMap) -> Option<O
         group_col_break: false,
         page_notes: false,
         balance: std::mem::take(balance),
+        note_reserve: std::mem::take(reserve),
+        page_note_h: 0,
+        note_mode: 0,
+        reserve_dirty: false,
     };
+    if cols > 1 {
+        use crate::model::footnote::FootnotePlacement as P;
+        f.note_mode = match fs.placement {
+            P::BelowText => 1,
+            P::RightColumn => 2,
+            P::EachColumn => 0,
+        };
+    }
+    f.note_used = f.reserved_here();
     f.set_limit();
     let mut after_split = false;
     let mut hidden: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
@@ -1585,7 +1731,8 @@ fn flow_run(doc: &Document, sec: &Section, balance: &mut BalanceMap) -> Option<O
             let wants = matches!(f.kind, ColumnType::Distribute) || (new_def.is_some() && matches!(f.kind, ColumnType::Normal) && !f.group_col_break);
             if wants && f.try_balance() {
                 *balance = f.balance;
-                return Some(None);
+                *reserve = f.note_reserve;
+                return Some((None, true));
             }
         }
         if let Some(d) = new_def {
@@ -1910,7 +2057,11 @@ fn flow_run(doc: &Document, sec: &Section, balance: &mut BalanceMap) -> Option<O
             if !notes[i].is_empty() {
                 f.page_notes = true;
             }
-            f.note_used = cost(f.note_used, &notes[i]);
+            if f.note_mode == 0 {
+                f.note_used = cost(f.note_used, &notes[i]);
+            } else {
+                f.page_note_h = cost(f.page_note_h, &notes[i]);
+            }
             f.mark(cur + heights[i]);
             f.y = cur + heights[i] + line_gap(doc, p, i);
             cur = f.y;
@@ -1923,7 +2074,8 @@ fn flow_run(doc: &Document, sec: &Section, balance: &mut BalanceMap) -> Option<O
     }
     if matches!(f.kind, ColumnType::Distribute) && f.try_balance() {
         *balance = f.balance;
-        return Some(None);
+        *reserve = f.note_reserve;
+        return Some((None, true));
     }
     // 미주(명세 2절): 구역 끝에 몰아서 놓는다
     let si = doc.sections.iter().position(|s| std::ptr::eq(s, sec)).unwrap_or(0);
@@ -1997,9 +2149,13 @@ fn flow_run(doc: &Document, sec: &Section, balance: &mut BalanceMap) -> Option<O
             }
         }
     }
+    let last_page = f.slot().page;
+    f.check_reserve(last_page);
+    let again = f.reserve_dirty;
     let tops = std::mem::take(&mut f.tops);
     *balance = std::mem::take(&mut f.balance);
-    Some(Some(SimOut { pos: out, tops, line_pages, hidden: hidden_paras, slots: f.slots, groups, notes: placed, separators }))
+    *reserve = std::mem::take(&mut f.note_reserve);
+    Some((Some(SimOut { pos: out, tops, line_pages, hidden: hidden_paras, slots: f.slots, groups, notes: placed, separators }), again))
 }
 
 /// 행마다 높이(칸 간격 제외). 위에서부터 확정한다

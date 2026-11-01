@@ -14,7 +14,6 @@ r.pages.iter().all(|p| p.column_contents.len() == 1 || p.column_contents.iter().
 // ==== next ====
             let first = base.map_or(0, |b| b.0);
             let doc = &mut self.document;
-
 // ==== replace ====
             let first = base.map_or(0, |b| b.0);
             if let Some(r) = self.pagination.get_mut(si) {
@@ -24,12 +23,10 @@ r.pages.iter().all(|p| p.column_contents.len() == 1 || p.column_contents.iter().
                 }
             }
             let doc = &mut self.document;
-
 // ==== next ====
             let col_width = layout.column_areas.first().map(|a| a.width).unwrap_or(layout.body_area.width);
             for p in &mut sec.paragraphs {
                 let style = self.styles.para_styles.get(p.para_shape_id as usize);
-
 // ==== replace ====
             let mut col_width = layout.column_areas.first().map(|a| a.width).unwrap_or(layout.body_area.width);
             for p in &mut sec.paragraphs {
@@ -39,4 +36,3 @@ r.pages.iter().all(|p| p.column_contents.len() == 1 || p.column_contents.iter().
                     col_width = l.column_areas.first().map(|a| a.width).unwrap_or(l.body_area.width);
                 }
                 let style = self.styles.para_styles.get(p.para_shape_id as usize);
-

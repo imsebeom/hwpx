@@ -2,7 +2,6 @@
         let mut footnote_layout = layout.clone();
         if !page_content.footnotes.is_empty() {
             let fn_height = self.estimate_footnote_area_height(
-
 // ==== replace ====
         let mut footnote_layout = layout.clone();
         // 규칙 경로 다단: 단마다 그 단 폭으로 각주 영역을 놓는다
@@ -25,13 +24,10 @@
         }
         if !page_content.footnotes.is_empty() {
             let fn_height = self.estimate_footnote_area_height(
-
 // ==== next ====
         let layout_info = PageLayoutInfo {
             rule_col: None,
-
 // ==== replace ====
         let layout_info = PageLayoutInfo {
             rule_col: None,
             rule_note_cols: Vec::new(),
-

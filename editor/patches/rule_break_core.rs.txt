@@ -161,6 +161,7 @@ pub(crate) struct Input {
     pub default_tab: i64,
     pub auto_right: bool,
     pub strip_start: i64,
+    pub per_line: Vec<i64>,
 }
 
 /// 줄의 왼쪽에서 빠지는 폭(들여쓰기, 머리)
@@ -208,7 +209,7 @@ pub(crate) fn break_items(it: &[Item], a: &Input) -> Vec<usize> {
     let mut start = 0;
     while i < n {
         let off = line_offset(a, lines.len() - 1);
-        let w = a.width - off;
+        let w = a.line_width(lines.len() - 1) - off;
         if is_space(it[i].ch) && !it[i].object && !it[i].zero {
             let mut k = 0;
             let mut full = false;
@@ -298,6 +299,13 @@ pub(crate) fn break_items(it: &[Item], a: &Input) -> Vec<usize> {
     lines
 }
 
+impl Input {
+    /// 줄마다 놓이는 단 폭. 없으면 문단 폭
+    fn line_width(&self, line: usize) -> i64 {
+        self.per_line.get(line).or(self.per_line.last()).copied().unwrap_or(self.width)
+    }
+}
+
 pub(crate) fn input(para: &Paragraph, ps: &ResolvedParaStyle, styles: &ResolvedStyleSet, width: i64, strip_start: i64) -> Input {
     let (head_w, head_auto) = claude_number_head_hwp(para, styles)
         .or_else(|| claude_bullet_head_hwp(para, styles))
@@ -314,6 +322,7 @@ pub(crate) fn input(para: &Paragraph, ps: &ResolvedParaStyle, styles: &ResolvedS
         default_tab: (ps.default_tab_width * 75.0).round() as i64,
         auto_right: ps.auto_tab_right,
         strip_start,
+        per_line: Vec::new(),
     }
 }
 
@@ -362,13 +371,19 @@ pub(crate) fn line_offset_for(para: &Paragraph, ps: &ResolvedParaStyle, styles: 
 
 /// 줄 시작과 줄 치수를 규칙으로 만든다. 글꼴 줄 높이 문단은 false
 pub(crate) fn rule_reflow(para: &mut Paragraph, width: i32, start: i32, styles: &ResolvedStyleSet) -> bool {
+    rule_reflow_lines(para, width, start, &[], styles)
+}
+
+/// 줄마다 폭이 다를 때(다른 폭 단을 넘어가는 문단). per_line 이 비면 모두 width
+pub(crate) fn rule_reflow_lines(para: &mut Paragraph, width: i32, start: i32, per_line: &[i64], styles: &ResolvedStyleSet) -> bool {
     let Some(ps) = styles.para_styles.get(para.para_shape_id as usize) else { return false };
     let word = para.char_shapes.first().and_then(|c| styles.char_styles.get(c.char_shape_id as usize)).is_some_and(|c| c.claude_word_compat);
     if ps.font_line_height || word {
         return false;
     }
     let it = items(para, styles);
-    let a = input(para, ps, styles, width as i64, start as i64);
+    let mut a = input(para, ps, styles, width as i64, start as i64);
+    a.per_line = per_line.to_vec();
     let starts = break_items(&it, &a);
     let size_at = |pos: u32| -> i64 {
         let id = find_active_char_shape(&para.char_shapes, pos);
@@ -408,7 +423,7 @@ pub(crate) fn rule_reflow(para: &mut Paragraph, width: i32, start: i32, styles: 
             baseline_distance: b as i32,
             line_spacing: gap as i32,
             column_start: start,
-            segment_width: width,
+            segment_width: a.line_width(n) as i32,
             tag: 0x60000 | LineSeg::TAG_IMPLEMENTATION_PROPERTY,
             ..LineSeg::default()
         });
@@ -475,6 +490,7 @@ pub fn diag(paras: &[Paragraph], styles: &ResolvedStyleSet, tag: &str, out: &mut
             default_tab: (ps.default_tab_width * 75.0).round() as i64,
             auto_right: ps.auto_tab_right,
             strip_start: p.line_segs[0].column_start as i64,
+            per_line: Vec::new(),
         };
         let got: Vec<u32> = if it.is_empty() { vec![0] } else { break_items(&it, &a).into_iter().enumerate().map(|(n, i)| if n == 0 { 0 } else { it[i].pos }).collect() };
         let kind = if !simple {

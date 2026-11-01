@@ -6,7 +6,6 @@
         table.dirty = true;
         let row_count = table.row_count;
         let col_count = table.col_count;
-
 // ==== replace ====
         let table = self.get_table_mut(section_idx, parent_para_idx, control_idx)?;
         // 새 열을 걸치는 병합 칸은 폭이 늘어 줄을 다시 나눈다(열 삭제와 같다)
@@ -19,13 +18,11 @@
         let row_count = table.row_count;
         let col_count = table.col_count;
         let widened_paras: Vec<(usize, usize)> = table.cells.iter().enumerate().filter(|(_, c)| widened.contains(&(c.row, c.col))).map(|(ci, c)| (ci, c.paragraphs.len())).collect();
-
 // ==== next ====
         self.recompose_section(section_idx);
         self.paginate_if_needed();
 
         self.event_log.push(DocumentEvent::TableColumnInserted {
-
 // ==== replace ====
         self.recompose_section(section_idx);
         self.paginate_if_needed();
@@ -36,4 +33,3 @@
             self.paginate_if_needed();
         }
         self.event_log.push(DocumentEvent::TableColumnInserted {
-
