@@ -1,5 +1,5 @@
 // ==== find ====
-            line_segs_saved: _,
+        line_segs_saved: _,
 // ==== replace ====
-            line_segs_saved: _,
-            rule_squeeze: _,
+        line_segs_saved: _,
+        rule_squeeze: _,

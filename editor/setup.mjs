@@ -344,10 +344,7 @@ const RUST_PATCHES = [
   // 글자처럼 취급하지 않는 그림의 본문 배치 — 편집 뒤에도 글이 그림을 비키게(patches/wrap-*.rs).
   // 파일 하나에 조각 여럿(// ==== next ====). 이미 들어간 조각은 바꾼 글이 소스에 있는지로 안다
   ...[
-    ['wrap-band-fragment', 'src/renderer/height_measurer.rs'],
     ['wrap-side-policy', 'src/renderer/layout_frame.rs'],
-    ['wrap-exclusion', 'src/renderer/float_placement.rs'],
-    ['wrap-exclusion-tests', 'src/renderer/float_placement.rs'],
     ['wrap-page-exclusion', 'src/renderer/float_placement.rs'],
     ['wrap-page-band', 'src/renderer/composer/line_breaking.rs'],
     ['wrap-band-lead', 'src/document_core/commands/text_editing.rs'],
@@ -359,7 +356,6 @@ const RUST_PATCHES = [
     ['wrap-band-owner-pub', 'src/document_core/commands/text_editing.rs'],
     ['wrap-band-page-end', 'src/renderer/composer/line_breaking.rs'],
     ['wrap-split-follower', 'src/renderer/layout/paragraph_layout.rs'],
-    ['wrap-margin-box', 'src/renderer/float_placement.rs'],
     ['wrap-props-release', 'src/document_core/commands/object_ops/picture.rs'],
     ['wrap-tab-empty-host', 'src/renderer/composer/line_breaking.rs'],
     ['wrap-band-backward', 'src/renderer/composer/line_breaking.rs'],
@@ -380,13 +376,9 @@ const RUST_PATCHES = [
     ['cell-paste-vpos', 'src/document_core/commands/clipboard.rs'],
     // 낡은 저장 리셋(쪽 맨 위 vpos=0) — 편집으로 흐름이 밀리면 풀고, 반도 안 찬 쪽에서는 따르지 않는다
     ['stale-reset-edit', 'src/renderer/composer/line_breaking.rs'],
-    ['stale-reset-fill', 'src/renderer/typeset.rs'],
     // 칸 안 각주가 든 글자처럼 취급 표의 쪽 맞춤에 그 각주 높이를 뺀다(쪽 맨 아래 표와 각주가 겹쳤다)
-    ['tac-table-footnote', 'src/renderer/typeset.rs'],
     // 저장 스텝이 표 줄 전체 높이와 같으면 표 줄 높이를 줄이지 않는다(쪽 나누기와 화면이 2.2px 씩 어긋나 쪽 끝 줄이 넘쳤다)
-    ['tac-cap-ladder', 'src/renderer/typeset.rs'],
     // 글자처럼 취급 표 비례 축소의 행별 하한을 줄을 쌓아 잰다(낡은 vertpos 에 빈 줄이 눌렸다)
-    ['cell-floor-stack', 'src/renderer/height_measurer.rs'],
     // 칸을 위아래로 나눈 새 빈 칸이 원본 그림 줄 높이를 물려받던 것
     ['split-empty-stale', 'src/document_core/commands/table_ops.rs'],
     // 화면 배치가 빈 문단 뒤 줄 간격을 이중으로 셈해 저장 위치로 8px 씩 밀던 것
@@ -453,12 +445,7 @@ const RUST_PATCHES = [
     ['empty-para-charpr', 'src/renderer/composer/line_breaking.rs'],
     ['control-line-charpr', 'src/renderer/composer/line_breaking.rs'],
     // 칸 내용을 바꿔 줄 배치가 없는 표의 낡은 선언 높이를 최소 높이로 쓰던 것, 빈 앵커 문단의 위아래 배치 표 높이에 빈 줄을 더하던 것
-    ['stale-declared-grow', 'src/renderer/height_measurer.rs'],
-    ['stale-declared-grow-layout', 'src/renderer/layout/table_layout.rs'],
-    ['empty-host-nested-tab', 'src/renderer/height_measurer.rs'],
     // 같은 칸 속 표를 그리는 쪽: 칸 선언이 여백뿐인 줄 배치 없는 칸의 행을 줄인 여백으로 재던 것, 가운데 정렬 칸이 그 표 높이를 빼고 재던 것
-    ['no-ls-row-pad', 'src/renderer/layout/table_layout.rs'],
-    ['empty-host-nested-tab-valign', 'src/renderer/layout/table_layout.rs'],
     // 열 때 줄 배치를 합성한 문단을 어울림 그림 옆 띠로 짜고, 띠 안 글자처럼 취급 표를 띠 왼쪽에 두기
     ['load-picture-band', 'src/renderer/composer/line_breaking.rs'],
     ['load-picture-band-export', 'src/renderer/composer.rs'],
@@ -469,12 +456,6 @@ const RUST_PATCHES = [
     // CORE 실적표가 한/글 9쪽인데 13쪽이던 것(2026-10-06): HWPX 표의 안쪽 여백 네 방향 0 을 미지정으로 보고 칸 여백을 세로에 쓰던 것,
     // 칸 안 빈 문단의 위아래 배치 그림 높이에 빈 줄을 더하던 것(한/글은 max)
     ['table-zero-pad', 'src/model/table.rs'],
-    ['table-zero-pad-measure', 'src/renderer/height_measurer.rs'],
-    ['table-zero-pad-layout', 'src/renderer/layout/table_layout.rs'],
-    ['table-zero-pad-float', 'src/renderer/float_placement.rs'],
-    ['empty-host-object-max', 'src/renderer/height_measurer.rs'],
-    ['empty-host-object-max-layout', 'src/renderer/layout/table_layout.rs'],
-    ['empty-host-object-max-partial', 'src/renderer/layout/table_partial.rs'],
     // HTML 붙이기가 태그 사이 소스 줄바꿈을 글자로 넣던 것(칸 블록 붙이기, 웹 페이지 붙이기)
     ['html-paste-whitespace', 'src/document_core/commands/html_import.rs'],
     // HTML 붙이기 칸 경로판이 붙인 문단을 다시 나누지 않던 것(긴 글이 한 줄에 눌림), 칸 블록 복사가 칸마다 쓰는 내부 클립보드 보관함
@@ -483,16 +464,12 @@ const RUST_PATCHES = [
     // 표 속 표 끌어 옮기기를 같은 칸 안 문단 자리로(스튜디오 move-drop-nested 와 짝)
     ['move-control-cell', 'src/document_core/commands/clipboard.rs'],
     ['move-control-cell-wasm', 'src/wasm_api.rs'],
-    ['cell-tac-object-preceding', 'src/renderer/layout/table_layout.rs'],
     // 쪽에 걸친 칸에서 글이 있는 문단의 글자처럼 취급 표를 글 줄 다음이 아니라 표가 든 줄에(표 앞에 글자를 치면 표 높이만큼 빈 자리)
-    ['cell-tac-table-line', 'src/renderer/layout/table_partial.rs'],
     // 줄 배치 없는 문단의 글자처럼 취급 + 글 뒤로/글 앞으로 표가 높이를 차지하지 않아 다음 문단이 표 위에 겹치던 것
     ['tac-overlay-flow', 'src/renderer/layout.rs'],
     // 쪽 본문보다 큰 글자처럼 취급 표(flowWithText=0)를 블록 표로 보아 쪽을 나누고, 한 문단에 여럿이면 순서까지 뒤집던 것
-    ['oversized-tac-table', 'src/renderer/typeset.rs'],
     // 줄 배치 없는 빈 문단의 위아래 배치 표가 세로 오프셋만큼 내려 그려지는데 흐름은 표 높이만 전진해 다음 문단이 표 아래를 덮던 것
     ['empty-float-offset-flow', 'src/renderer/layout.rs'],
-    ['empty-float-offset-flow-typeset', 'src/renderer/typeset.rs'],
     // 같은 문단의 표가 바깥 위 여백 없이 그려져 그만큼 높던 것
     ['empty-float-outer-top', 'src/renderer/layout.rs'],
     // 다음도 빈 문단 표일 때 표-표 줄 간격을 또 더해 다음 표가 밀리던 것
@@ -502,16 +479,10 @@ const RUST_PATCHES = [
     ['hangul-word-char-widths', 'src/renderer/composer/line_breaking.rs'],
     // 줄 배치 없는 문단의 글자처럼 취급 표 뒤에 줄 간격을 절반만 더하던 것
     ['tac-synthetic-full-spacing', 'src/renderer/layout.rs'],
-    ['partial-float-outer-top', 'src/renderer/layout/table_partial.rs'],
     // 쪽에 걸쳐 잘린 행의 높이에 줄인 칸 여백을 쓰던 것(내용이 선언을 넘으면 원래 여백)
-    ['cut-row-pad', 'src/renderer/layout/table_layout.rs'],
     // 단보다 넓은 단 기준 가운데 표를 단 왼쪽에 붙이던 것(한/글은 단 가운데, 양쪽으로 넘침)
-    ['wide-table-column-center', 'src/renderer/layout/table_layout.rs'],
-    ['wide-table-column-center-float', 'src/renderer/float_placement.rs'],
     // 병합 칸이 다음 쪽으로 이어지는 조각의 마지막 행을 본문 끝까지 늘리지 않던 것
-    ['rspan-fragment-fill', 'src/renderer/layout/table_partial.rs'],
     // 세로 가운데 정렬 칸이 줄 배치 없는 문단의 칸 안 글자처럼 취급 표가 자란 몫을 빼고 재 내용을 내려 그리던 것
-    ['cell-tac-nested-valign', 'src/renderer/layout/table_layout.rs'],
     // 칸 안의 표를 지울 경로 메서드가 없던 것(deleteCellPictureControlByPath 가 표도 받고, 지운 뒤 바깥 표 높이를 다시 잰다)
     ['cell-table-delete', 'src/document_core/commands/object_ops/table.rs'],
     // 줄 배치를 새로 짤 때 빈칸을 늘 반각으로 재던 것. 「글꼴에 어울리는 빈칸」(useFontSpace)이 켜진 글자 모양은 글꼴 고유 폭이다
@@ -539,15 +510,12 @@ const RUST_PATCHES = [
     // 줄 기록 하나뿐인 칸 문단에 합성 줄을 덧붙여 칸을 한 줄 늘리던 것
     ['no-synth-cell-line-document', 'src/document_core/commands/document.rs'],
     // 표 하나만 든 빈 문단의 높이는 선언한 표 높이(+세로 오프셋, 바깥 여백)로 잡는다
-    ['empty-host-block-typeset', 'src/renderer/typeset.rs'],
     // 진하게도 보통 글자 폭으로 잰다(한/글 PDF 실측)
     ['bold-regular-width-text-measurement', 'src/renderer/layout/text_measurement.rs'],
     // 비율 줄 간격은 줄 높이를 4 단위로 내린 뒤 곱해 반올림한다(line-spacing-quantum 결과 위에 겹친다)
     ['spacing-quantum-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     // 쪽 끝 마지막 줄은 남은 높이가 줄 높이를 넘기만 하면 넣는다(4px 안전 여유 제거)
-    ['page-end-fit-typeset', 'src/renderer/typeset.rs'],
     // 제목 외톨이 보정은 한/글이 저장한 줄 위치가 있을 때만 쓴다(합성 줄 vpos 로 오판하지 않게)
-    ['heading-orphan-stored-typeset', 'src/renderer/typeset.rs'],
     // 「!」 는 글꼴과 상관없이 글자 크기의 절반 폭(한/글 PDF 실측, 글꼴 6종)
     ['exclam-half-text-measurement', 'src/renderer/layout/text_measurement.rs'],
     // 문단 모양 「한 줄로 입력」(lineWrap=SQUEEZE)을 읽고 되쓰며, 그 문단은 한 줄로 조판한다
@@ -563,27 +531,22 @@ const RUST_PATCHES = [
     // 글자 단위 문단은 라틴, 숫자 바로 뒤 한글 앞에서도 꺾는다(「생성형 AI」 / 「를」, 정답본 97곳)
     ['latin-hangul-break-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     // 블록처럼 다루는 글자처럼 취급 표의 쪽 맞춤은 선언 높이 + 바깥 여백 위아래(한/글 줄 높이)로 본다
-    ['tac-outer-margin-fit-typeset', 'src/renderer/typeset.rs'],
     // 글자처럼 취급 표 줄 높이에 위, 아래 캡션(높이 + 간격)을 넣고, 줄 배치 없는 캡션은 열 때 조판, 한 줄 표 문단은 쪽 끝에서 줄 높이만
     ['tac-caption-line-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     ['tac-caption-line-document', 'src/document_core/commands/document.rs'],
-    ['tac-caption-line-typeset', 'src/renderer/typeset.rs'],
     // 실행 중 등록한 폭 표(글꼴 파일, 한/글 실측)의 폭은 문장 부호 덮어쓰기와 ㆍ 대체 없이 그대로 쓴다(lab e20)
     ['runtime-no-overlay-text-measurement', 'src/renderer/layout/text_measurement.rs'],
     // 등록 표가 있는 글꼴은 한양중고딕, 한양신명조 빈칸 예외(0.55em, 0.40em)를 쓰지 않는다(한/글 2024 는 0.5em, lab e24)
     ['runtime-no-space-overlay-text-measurement', 'src/renderer/layout/text_measurement.rs'],
     // 글 줄 뒤 어울림 표의 흐름 전진은 오프셋 + 바깥 여백 + 선언 높이(문단 줄 간격이 아니라)로 본다(d160)
-    ['para-float-text-host-typeset', 'src/renderer/typeset.rs'],
     // 고정폭 빈칸 0.25em, 묶음 빈칸 0.5em(한/글 2024 실측, 글꼴과 설정 무관, lab e26)
     ['fixed-spaces-text-measurement', 'src/renderer/layout/text_measurement.rs'],
     // 번호 문단은 「번호 글의 실제 폭 + 본문과의 거리 + 너비 보정」을 줄 나눔에서 뺀다. 자동 내어쓰기가 꺼져 있으면 첫 줄만(lab e29)
     ['number-head-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     // 표만 담은 빈 문단(위아래 배치)은 오프셋과 바깥 여백이 0 이어도 선언 표 높이만 흐름에 더한다(문단 아래 간격 없음)
-    ['empty-host-no-after-typeset', 'src/renderer/typeset.rs'],
     // 줄 배치를 다시 만든 문단의 vpos 사슬에 한/글처럼 문단 위아래 간격을 넣는다(표만 담은 문단의 아래 간격 제외)
     ['synth-vpos-spacing-document', 'src/document_core/commands/document.rs'],
     // 「표 나눔」(HWPX TABLE, 엔진 CellBreak) 표는 쪽 첫 행이 아니면 행을 칸 안에서 자르지 않고 통째로 다음 쪽에 넘긴다(REA hwpx_lab, 정답본 10/12)
-    ['table-whole-rows-typeset', 'src/renderer/typeset.rs'],
     // 줄 시작은 앞 줄 마지막 글자 바로 다음(줄 경계의 조판 부호를 새 줄에 둔다, d309)
     ['break-ctrl-start-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     // 글머리표 글자 모양 크기가 0 이면 문단 글자 크기로 자리를 잡는다(lab e31)
@@ -591,12 +554,10 @@ const RUST_PATCHES = [
     // 글자 단위 문단에서 「•」 뒤 한글 앞도 꺾는 자리(lab e33)
     ['bullet-dot-word-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     // 쪽을 넘는 표에서 자르는 행에서 시작하는 병합 칸도 높이로 잘라 그린다(쪽 아래로 넘쳐 그리고 다음 쪽에 처음부터 다시 그리던 문제, d243)
-    ['rowspan-cut-row-table-partial', 'src/renderer/layout/table_partial.rs'],
     // HWP5 에서 온 HWPX 라도 본문 문단 전체에 줄 배치가 없으면(스킬이 캐시를 지운 저장본) 열 때 줄 배치를 다시 만든다(선택 음영이 첫 줄에만 칠해지던 문제)
     ['hwp5-origin-stripped-document', 'src/document_core/commands/document.rs'],
     // 줄 배치 없는 문단의 글자처럼 취급 수식은 스크립트로 잰 크기가 적힌 높이보다 크면 그 크기로(빌더 수식이 칸에서 잘리던 문제)
     // 엔진이 만든 줄의 vpos 로 누적 높이를 되맞추지 않는다(에디터 편집 뒤 쪽이 어긋나던 문제, tests/edit_consistency.mjs)
-    ['synth-no-snap-typeset', 'src/renderer/typeset.rs'],
     // 편집으로 구역 본문 줄을 모두 새로 만든 뒤(쪽 설정) 문서 열기처럼 vpos 사슬을 잇는다(문단마다 0 이던 문제, tests/edit_consistency.mjs)
     ['edit-vpos-chain-formatting', 'src/document_core/commands/formatting.rs'],
     // 문단 서식 바꾸기에서 번호, 글머리표 머리와 탭 설정이 바뀌어도 줄을 다시 나눈다(set_list 뒤 번호 폭이 빠지던 문제)
@@ -608,41 +569,25 @@ const RUST_PATCHES = [
     // 동그라미 글자 겹치기도 줄 나눔에서 「◯」 폭(장평 반영, 자간 빼고)만큼 차지(d113 한/글 PDF 실측, 정답본 18곳)
     ['char-overlap-width-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     // 순수 HWPX 에서 쪽 나눔 앞 빈 문단이 안 들어가면 다음 쪽으로(정답본 11곳 중 9곳, d078). 흡수는 HWP5 출처에만
-    ['empty-before-break-typeset', 'src/renderer/typeset.rs'],
     // 1단 구역에서 여러 쪽에 걸쳐 나뉜 표 바로 다음 문단의 단 나누기는 무시(e37, d058)
-    ['colbreak-after-split-table-typeset', 'src/renderer/typeset.rs'],
     ['word-compat-lineheight-font-metrics-data', 'src/renderer/font_metrics_data.rs'],
     ['word-compat-lineheight-style-resolver', 'src/renderer/style_resolver.rs'],
     ['word-compat-lineheight-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     ['ctrl-line-max-charpr-line-breaking', 'src/renderer/composer/line_breaking.rs'],
-    ['tac-cap-synth-typeset', 'src/renderer/typeset.rs'],
-    ['empty-host-float-pic-typeset', 'src/renderer/typeset.rs'],
-    ['unbounded-float-table-typeset', 'src/renderer/typeset.rs'],
-    ['tail-overfill-spacing-table-layout', 'src/renderer/layout/table_layout.rs'],
-    ['nested-cell-flow-pic-height-measurer', 'src/renderer/height_measurer.rs'],
     ['ws-multi-tac-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     ['percent-below-100-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     ['percent-below-100-style-resolver', 'src/renderer/style_resolver.rs'],
-    ['row-visible-fit-typeset', 'src/renderer/typeset.rs'],
     ['narrow-margin-ignore-style-resolver', 'src/renderer/style_resolver.rs'],
     ['narrow-margin-ignore-layout-frame', 'src/renderer/layout_frame.rs'],
     ['narrow-margin-ignore-document', 'src/document_core/commands/document.rs'],
     ['narrow-margin-ignore-text-editing', 'src/document_core/commands/text_editing.rs'],
     ['narrow-margin-ignore-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     ['narrow-margin-ignore-paragraph-layout', 'src/renderer/layout/paragraph_layout.rs'],
-    ['square-empty-host-line-typeset', 'src/renderer/typeset.rs'],
     ['square-empty-host-line-paragraph-layout', 'src/renderer/layout/paragraph_layout.rs'],
-    ['tac-multi-fit-tail-typeset', 'src/renderer/typeset.rs'],
-    ['cell-cut-trailing-spacing-table-layout', 'src/renderer/layout/table_layout.rs'],
-    ['cell-split-outer-bottom-typeset', 'src/renderer/typeset.rs'],
-    ['cut-pad-unscaled-table-layout', 'src/renderer/layout/table_layout.rs'],
-    ['cut-row-pad-stored-table-layout', 'src/renderer/layout/table_layout.rs'],
     ['test-1949-bounds-tests', 'src/wasm_api/tests.rs'],
-    ['terminal-squeeze-rest-typeset', 'src/renderer/typeset.rs'],
     // 줄 배치 없는 각주 문단도 불러올 때 줄을 만든다(각주 높이를 문단당 400 HU 로 세어 표가 각주와 겹치던 문제, 사용자 보고 2026-10-18)
     ['footnote-reflow-document', 'src/document_core/commands/document.rs'],
     // 들어가지 않는 표 칸 각주는 다음 쪽으로 넘기고, 각주 안전 여유 40px 는 HWPX 에서 뺀다(한/글 실측, 가이드북 2장, d327)
-    ['footnote-carry-typeset', 'src/renderer/typeset.rs'],
     // 찾아 바꾸기가 각주, 미주 안 글도 찾고 바꾼다(스튜디오 footnote-search-* 와 짝)
     ['footnote-search-search-query', 'src/document_core/queries/search_query.rs'],
     ['footnote-search-wasm-api', 'src/wasm_api.rs'],
@@ -684,13 +629,9 @@ const RUST_PATCHES = [
     ['shape-band-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     ['shape-band-document', 'src/document_core/commands/document.rs'],
     // 쪽 끝 맞춤 판정에 문단 위 간격을 센다(빈 문단 제외, 정답본 15/15. lab exp/harvest_fit_sb.py)
-    ['fit-sb-typeset', 'src/renderer/typeset.rs'],
     // 글자처럼 취급 표가 여럿 든 문단에서 마지막이 아닌 표 뒤에 줄 간격을 두 번 더하지 않는다(d159 p134 +6px)
-    ['tac-multi-trail-typeset', 'src/renderer/typeset.rs'],
     // 한 줄짜리 글자처럼 취급 개체 문단의 「시작이 본문 안이면 담는다」 판정에 위 간격을 센다(d268 둘째 구역 p200, 한/글 새 조판)
-    ['atomic-top-sb-typeset', 'src/renderer/typeset.rs'],
     // 글 없는 문단의 자리 차지 표 바로 뒤 문단은 위 간격을 표 아래에 묻는다(정답본 19/19, d268 23쪽)
-    ['tbl-next-sb-typeset', 'src/renderer/typeset.rs'],
     // 그리기 위치(한/글 PDF 기준선 대조 lab exp/rendery.py): 엔진이 만든 줄의 쪽 머리 위 간격, 쪽 vpos 기준점에서 쪽 머리 위 간격 빼기,
     // 문단 기준 표의 바깥 위 여백, 저장 줄 배치는 표와 개체 뒤에도 기준점 유지
     ['pagetop-sb-synth-paragraph-layout', 'src/renderer/layout/paragraph_layout.rs'],
@@ -698,7 +639,6 @@ const RUST_PATCHES = [
     ['para-tbl-omtop-table-layout', 'src/renderer/layout/table_layout.rs'],
     ['keep-stored-base-layout', 'src/renderer/layout.rs'],
     // 쪽에 걸친 문단 기준 표의 바깥 위 여백(HWPX 저장본, 오프셋 0 첫 조각 포함, d072), 쪽 머리 글자처럼 취급 표의 위 간격(d218, page-base-sb 뒤)
-    ['partial-omtop-hwpx-table-partial', 'src/renderer/layout/table_partial.rs'],
     ['tac-top-sb-layout', 'src/renderer/layout.rs'],
     ['test-1949-omtop-tests', 'src/wasm_api/tests.rs'],
     // 하이픈 묶음도 글꼴 폭으로(한/글 사본 실험 6종). 0.3em 상한은 폭 표가 0.7em 넘는 글꼴만(Task #352)
@@ -706,49 +646,34 @@ const RUST_PATCHES = [
     // 엔진이 만든 줄도 도형 항목 뒤 쪽 기준점 유지(d334), HWPX 개체 줄은 쪽 끝에 넘쳐 담지 않음(새 조판 14/14),
     // HWPX 빈 앵커 자리 차지 표는 다음 항목이 표여도 위 간격을 쓰지 않음(새 조판 24/24)
     ['keep-synth-shape-layout', 'src/renderer/layout.rs'],
-    ['atomic-hwpx-off-typeset', 'src/renderer/typeset.rs'],
-    ['empty-anchor-sb-hwpx-typeset', 'src/renderer/typeset.rs'],
     // 앞 문단이 글 없이 글자처럼 취급 개체만 든 줄이면 엔진이 만든 줄도 vpos 로 앞으로 맞춘다(그리기, d333, d334)
     ['synth-fwd-tacobj-height-cursor', 'src/renderer/height_cursor.rs'],
     // 표만 담은 자리 차지 표 호스트 뒤 문단의 위 간격 묻음을 합성 vpos 와 그리기 되돌림에도(d189, tbl-next-sb 와 짝)
     ['synth-vpos-absorb-document', 'src/document_core/commands/document.rs'],
     ['float-host-backward-height-cursor', 'src/renderer/height_cursor.rs'],
     // 줄 배치 없는 HWPX 셀 단위 나눔 표는 행 안 자르기에서 완결 줄 하나면 남긴다(25px 고아 가드 면제, d189)
-    ['cell-unit-keep-hwpx-typeset', 'src/renderer/typeset.rs'],
     // 한 문단의 뒤쪽 공동 앵커 표가 남은 자리에 안 들어가면 미루고 뒤 글이 지금 쪽을 채운다(d322, 한/글 사본 실험)
-    ['defer-coanchored-fresh-typeset', 'src/renderer/typeset.rs'],
     ['multi-float-host-line-mod', 'src/renderer/mod.rs'],
-    ['multi-float-host-line-typeset', 'src/renderer/typeset.rs'],
     ['multi-float-host-line-layout', 'src/renderer/layout.rs'],
     ['full-square-empty-mod', 'src/renderer/mod.rs'],
-    ['full-square-empty-typeset', 'src/renderer/typeset.rs'],
     ['full-square-empty-layout', 'src/renderer/layout.rs'],
     ['visible-host-omtop-once-layout', 'src/renderer/layout.rs'],
     ['host-sa-vpos-height-cursor', 'src/renderer/height_cursor.rs'],
     ['cell-tacshape-line-paragraph-layout', 'src/renderer/layout/paragraph_layout.rs'],
-    ['cell-tacshape-line-table-layout', 'src/renderer/layout/table_layout.rs'],
-    ['cont-omtop-before-typeset', 'src/renderer/typeset.rs'],
-    ['no-anchor-line-back-typeset', 'src/renderer/typeset.rs'],
-    ['cut-first-tail-table-layout', 'src/renderer/layout/table_layout.rs'],
     ['host-title-offset-layout', 'src/renderer/layout.rs'],
     ['min-line-margin-style-resolver', 'src/renderer/style_resolver.rs'],
     ['synth-single-row-keep-composer', 'src/renderer/composer.rs'],
-    ['unbounded-float-paint-table-layout', 'src/renderer/layout/table_layout.rs'],
     // 엔진이 만든 줄의 첫 vpos 0 은 저장 쪽 경계로 읽지 않는다(format_text 뒤 문단이 다음 쪽으로 넘어가던 문제)
-    ['synth-no-reset-typeset', 'src/renderer/typeset.rs'],
     // 표 속성(캡션 등)을 바꾸면 표 높이를 다시 잰다(캡션 높이가 빠지던 문제)
     ['table-props-dirty-table-ops', 'src/document_core/commands/table_ops.rs'],
     // 문단 수가 바뀐 구역은 표 측정 캐시를 버린다(표 넣기 뒤 뒤쪽 표들이 다른 표 높이를 받던 문제)
     ['measure-cache-shift-rendering', 'src/document_core/queries/rendering.rs'],
     // 쪽 영역 제한 + 나누지 않음 빈 문단 표가 남은 자리에 안 들어가면 미루고 뒤 글이 지금 쪽을 채운다(한/글 실측, defer-coanchored-fresh 뒤에 와야 한다)
-    ['restrict-float-defer-typeset', 'src/renderer/typeset.rs'],
     ['restrict-float-defer-layout', 'src/renderer/layout.rs'],
     // 쪽에 vpos 기준이 없을 때(이어지는 표로 시작한 쪽) 문단 간격을 줄여 세지 않는다(조판이 그리기보다 짧게 세어 뒤 표가 본문 아래로 넘치던 문제)
-    ['no-base-trim-typeset', 'src/renderer/typeset.rs'],
     // 그림 자르기 값을 원본 크기(orgSz)와 imgDim 사이 비율로 바꿔 읽고 쓴다(두 단위가 다른 그림을 자르면 크게 확대돼 보이던 문제)
     ['crop-dim-scale', 'src/document_core/commands/object_ops/picture.rs'],
     // 셀 영역 배경과 대각선은 끝 칸의 병합 범위 끝까지, 끝 주소가 가려진 칸이면 셀 영역을 쓰지 않는다(한/글 사본 실험)
-    ['cellzone-span-table-layout', 'src/renderer/layout/table_layout.rs'],
     // 가운뎃점 바로 뒤가 라틴, 숫자면 가운뎃점 앞뒤로 꺾지 않는다(새 정답본 307곳 모두)
     ['dot-latin-glue-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     // 어절 단위 한글 낱말은 한자, ・ 에서 끊지 않고, 글자 단위에서 ・ 는 줄 머리 금칙(한/글 사본 실험)
@@ -781,16 +706,11 @@ const RUST_PATCHES = [
     ['hft-bold-extra-text-measurement', 'src/renderer/layout/text_measurement.rs'],
     // 각주 겹침(가이드북 파트2 합본): 빈 문단 위아래 배치 표 전진에 캡션, 열 때 각주 번호를 순서대로, 쪽에 걸친 표 칸 각주는 표가 끝나는 쪽에,
     // 본문 문단 맞춤에 문단 안 각주, 줄 나누기에서 각주 안전 여유 빼지 않기(근거 lab README, exp/make_cellnote_split.py 13/13)
-    ['empty-host-caption-typeset', 'src/renderer/typeset.rs'],
     ['note-renumber-load-document', 'src/document_core/commands/document.rs'],
-    ['cellnote-split-end-typeset', 'src/renderer/typeset.rs'],
-    ['body-note-fit-typeset', 'src/renderer/typeset.rs'],
-    ['split-note-margin-typeset', 'src/renderer/typeset.rs'],
     // AI 편집 순서 시험(tests/edit_sequence.mjs)에서 나온 조판 어긋남: 글자처럼 취급을 바꾼 표의 줄 높이
     ['tac-toggle-reflow-table-ops', 'src/document_core/commands/table_ops.rs'],
     // 칸 편집 뒤 글자처럼 취급이 아닌 표는 적힌 높이를 바닥으로 쓰지 않고, 캡션 있는 글자처럼 취급 표는 높이와 줄을 맞춘다
     ['table-height-sync-text-editing', 'src/document_core/commands/text_editing.rs'],
-    ['edited-nontac-stale-height-measurer', 'src/renderer/height_measurer.rs'],
     // insertParagraph 새 문단도 Enter 처럼 앞 문단 줄 배치 치수와 표식을 물려받는다
     ['empty-like-seg-paragraph', 'src/model/paragraph.rs'],
     // 쪽 설정으로 본문 폭이 바뀌면 각주, 미주 글도 다시 접는다
@@ -807,40 +727,21 @@ const RUST_PATCHES = [
     ['sel-char-count-wasm', 'src/wasm_api.rs'],
     // 「셀 단위로 나눔」 표 칸 안의 「셀 단위로 나눔」 1×1 중첩 표는 한 쪽보다 작아도 쪽 끝에서 나눈다(한국문화 1단원 사본 실험,
     // 조각은 자식 칸 CellUnit 으로 재고 legacy 조각 보정은 끈다. 줄 배치 없는 빈 문단은 접지 않고, 낡은 저장 vpos 는 쓰지 않는다)
-    ['cell-nested-split-table-layout', 'src/renderer/layout/table_layout.rs'],
     // 한국문화 1단원 1쪽: 줄 배치 없는 문단의 글자처럼 취급 표 여럿은 표마다 바깥 여백 위아래를 두고 쌓고,
     // 칸 문단에 줄 배치가 빠진 글자처럼 취급 표는 선언 높이로 줄이지 않으며, 마지막 줄 높이에 문단 끝 빈 run 크기를 넣는다
     ['tac-multi-om-layout', 'src/renderer/layout.rs'],
-    ['tac-stale-grow-height-measurer', 'src/renderer/height_measurer.rs'],
     ['end-run-height-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     // 결과보고서(학년별 수업 표 16개): 글자처럼 취급 표는 여러 행도, 쪽보다 커도 나누지 않고 낡은 선언 높이로 남은 자리에 넣지 않는다,
     // 글 + 글 앞으로 1행 표(「활동결과물」 꼬리표)뿐인 소제목은 글 문단으로, 통째로 넘어간 문단의 저장 줄 위치를 새 쪽 기준점으로
-    ['tac-no-split-typeset', 'src/renderer/typeset.rs'],
-    ['overlay-text-host-typeset', 'src/renderer/typeset.rs'],
-    ['push-para-base-typeset', 'src/renderer/typeset.rs'],
     // 학년별 수업 표: 한/글은 열 때 글자처럼 취급 표 높이를 행 내용으로 다시 잰다(낡은 선언 높이로 누르지 않음)
-    ['tac-no-shrink-hwpx-height-measurer', 'src/renderer/height_measurer.rs'],
-    ['tac-no-shrink-hwpx-table-layout', 'src/renderer/layout/table_layout.rs'],
-    ['span-ladder-trust-height-measurer', 'src/renderer/height_measurer.rs'],
-    ['tac-flow-no-trim-typeset', 'src/renderer/typeset.rs'],
     ['tac-stored-line-keep-paragraph-layout', 'src/renderer/layout/paragraph_layout.rs'],
-    ['ladder-pic-bottom-height-measurer', 'src/renderer/height_measurer.rs'],
     // 열 때 글자처럼 취급 표 높이 다시 재기(한/글처럼 적힌 값을 그대로 믿지 않음)와 그것을 정답본에서 맞추는 측정 고침
-    ['ladder-stack-frag-height-measurer', 'src/renderer/height_measurer.rs'],
-    ['zero-span-row-height-measurer', 'src/renderer/height_measurer.rs'],
-    ['span-solve-zero-height-measurer', 'src/renderer/height_measurer.rs'],
-    ['cellspacing-edge-table-layout', 'src/renderer/layout/table_layout.rs'],
-    ['cellspacing-edge-height-measurer', 'src/renderer/height_measurer.rs'],
-    ['span-topdown-height-measurer', 'src/renderer/height_measurer.rs'],
     ['tac-restate-on-open-document', 'src/document_core/commands/document.rs'],
     ['nolineseg-table-restate-document', 'src/document_core/commands/document.rs'],
     // 회귀 모음 한/글 대조로 찾은 것: 어울림 그림 칸 바닥, 다시 재기 뒤 쪽 리셋 지키기, 더미 줄 배치 칸 선언 키우기
-    ['ladder-square-pic-height-measurer', 'src/renderer/height_measurer.rs'],
     ['restate-keep-reset-document', 'src/document_core/commands/document.rs'],
-    ['dummy-cell-grow-table-layout', 'src/renderer/layout/table_layout.rs'],
     ['offset-float-om-layout', 'src/renderer/layout.rs'],
     ['cell-missing-line-gap-document', 'src/document_core/commands/document.rs'],
-    ['rowbreak-frame-fit-typeset', 'src/renderer/typeset.rs'],
     ['restate-short-line-document', 'src/document_core/commands/document.rs'],
     ['nolineseg-tac-line-document', 'src/document_core/commands/document.rs'],
     ['cell-square-right-paragraph-layout', 'src/renderer/layout/paragraph_layout.rs'],
@@ -863,31 +764,17 @@ const RUST_PATCHES = [
     ['stale-vpos-gap-composer', 'src/renderer/composer.rs'],
     ['stale-vpos-gap-document', 'src/document_core/commands/document.rs'],
     // 정답본 쪽수(patches/block-host-reset-*.rs, carry-fit-*.rs)
-    ['block-host-reset-typeset', 'src/renderer/typeset.rs'],
-    ['carry-fit-typeset', 'src/renderer/typeset.rs'],
     ['carry-fit-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     // 쪽 번호 뒤 표(강의일지), 칸 어울림 그림 띠(c70), 저장된 칸 안 나눔(d129)
-    ['pagenum-tac-break-typeset', 'src/renderer/typeset.rs'],
     ['cell-picture-band-line-breaking', 'src/renderer/composer/line_breaking.rs'],
     ['cell-picture-band-composer', 'src/renderer/composer.rs'],
     ['cell-picture-band-document', 'src/document_core/commands/document.rs'],
-    ['hard-break-keep-typeset', 'src/renderer/typeset.rs'],
-    ['reset-no-rewind-table-layout', 'src/renderer/layout/table_layout.rs'],
-    ['reset-unit-keep-typeset', 'src/renderer/typeset.rs'],
-    ['first-cut-fit-typeset', 'src/renderer/typeset.rs'],
-    ['zero-split-signal-typeset', 'src/renderer/typeset.rs'],
     ['shape-then-table-layout', 'src/renderer/layout.rs'],
-    ['reset-strict-table-layout', 'src/renderer/layout/table_layout.rs'],
-    ['absorb-page-half-table-layout', 'src/renderer/layout/table_layout.rs'],
     ['textheight-line-section', 'src/parser/hwpx/section.rs'],
     ['no-colpr-margin-section', 'src/parser/hwpx/section.rs'],
     ['tac-seg-index-layout', 'src/renderer/layout.rs'],
     ['tac-seg-index-paragraph-layout', 'src/renderer/layout/paragraph_layout.rs'],
-    ['float-tail-spacing-typeset', 'src/renderer/typeset.rs'],
     ['float-tail-spacing-layout', 'src/renderer/layout.rs'],
-    ['float-tail-spacing-table-partial', 'src/renderer/layout/table_partial.rs'],
-    ['float-tail-spacing-table-layout', 'src/renderer/layout/table_layout.rs'],
-    ['neg-offset-om-table-partial', 'src/renderer/layout/table_partial.rs'],
     ['rule-flow-renderer-mod', 'src/renderer/mod.rs'],
     ['rule-flow-model-table', 'src/model/table.rs'],
     ['rule-flow-model-paragraph', 'src/model/paragraph.rs'],
@@ -951,6 +838,7 @@ const RUST_PATCHES = [
     ['rule-text-no-tail-patch-test', 'src/wasm_api/tests.rs'],
     ['rule-master-flow', 'src/renderer/layout.rs'],
     ['rule-form-builder', 'src/paint/builder.rs'],
+    ['rule-form-canvas', 'src/renderer/canvas.rs'],
     ['rule-form-canvaskit_policy', 'src/renderer/canvaskit_policy.rs'],
     ['rule-form-renderer', 'src/renderer/skia/renderer.rs'],
     ['rule-form-scenes', 'src/render_backend/scenes.rs'],
