@@ -1366,16 +1366,107 @@ pub fn fill_rule_split(doc: &mut Document) {
     }
 }
 
+/// 문서 순서로 쪽 항목을 만든다. 글자처럼 취급 표는 글이 있으면 문단이 품고, 글이 없으면 표 항목이다.
+/// old_split: 규칙 조각 없이 옛 조판이 나눈 표의 조각(규칙 조각으로 옮기면 없앤다)
+fn direct_items(
+    sec: &Section,
+    page_count: u32,
+    tops: &[RuleTop],
+    line_pages: &[Vec<u32>],
+    old_split: &std::collections::HashMap<(usize, usize), Vec<crate::renderer::pagination::PageItem>>,
+) -> Vec<Vec<crate::renderer::pagination::PageItem>> {
+    use crate::renderer::pagination::PageItem;
+    let mut out = vec![Vec::new(); page_count as usize];
+    let mut put = |page: u32, it: PageItem| {
+        let i = (page.max(1) as usize - 1).min(page_count as usize - 1);
+        out[i].push(it);
+    };
+    let px = |h: i32| crate::renderer::hwpunit_to_px(h, 96.0);
+    for (pi, p) in sec.paragraphs.iter().enumerate() {
+        let pages = line_pages.get(pi).cloned().unwrap_or_default();
+        let first = pages.first().copied().unwrap_or(1);
+        let blank = p.text.trim().is_empty();
+        let table_only = blank && p.controls.iter().any(|c| matches!(c, Control::Table(_)));
+        if table_only {
+        } else if pages.first() == pages.last() {
+            put(first, PageItem::FullParagraph { para_index: pi });
+        } else {
+            let mut a = 0;
+            while a < pages.len() {
+                let mut e = a + 1;
+                while e < pages.len() && pages[e] == pages[a] {
+                    e += 1;
+                }
+                put(pages[a], PageItem::PartialParagraph { para_index: pi, start_line: a, end_line: e });
+                a = e;
+            }
+        }
+        for (ci, c) in p.controls.iter().enumerate() {
+            match c {
+                Control::Table(t) => {
+                    // 줄 폭의 90% 미만인 표는 문단이 품는다(그리기 쪽 판정과 같다)
+                    let seg_w = lines(p).first().map_or(0, |g| g.segment_width);
+                    if t.common.treat_as_char && !blank && crate::renderer::height_measurer::is_tac_table_inline_in_para(t, seg_w, p) {
+                        continue;
+                    }
+                    let pg = tops.iter().find(|t| t.0 == pi && t.1 == ci).map_or(first, |t| t.2);
+                    if let Some(f) = p.rule_split.iter().find(|f| f.0 == ci) {
+                        for (k, fr) in f.5.iter().enumerate() {
+                            put(
+                                pg + k as u32,
+                                PageItem::PartialTable {
+                                    para_index: pi,
+                                    control_index: ci,
+                                    start_row: fr.start_row,
+                                    end_row: fr.end_row,
+                                    is_continuation: k > 0,
+                                    start_cut: fr.start_cut.clone(),
+                                    end_cut: fr.end_cut.clone(),
+                                    is_block_split: false,
+                                    row_cursor_is_nested: false,
+                                    end_row_height_override: fr.end_h.map(px),
+                                    start_row_height_override: fr.start_h.map(px),
+                                },
+                            );
+                        }
+                    } else if let Some(v) = old_split.get(&(pi, ci)) {
+                        for (k, it) in v.iter().enumerate() {
+                            put(pg + k as u32, it.clone());
+                        }
+                    } else {
+                        put(pg, PageItem::Table { para_index: pi, control_index: ci });
+                    }
+                }
+                Control::Picture(_) | Control::Shape(_) | Control::Equation(_) => put(first, PageItem::Shape { para_index: pi, control_index: ci }),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
 /// 옛 조판의 항목을 규칙이 정한 쪽으로 옮긴다. 항목(그리기 정보)은 그대로 쓴다
 pub fn rebucket_pages(doc: &Document, sec: &Section, result: &mut crate::renderer::pagination::PaginationResult) {
     use crate::renderer::pagination::{FootnoteSource, PageItem};
+    let dep = std::env::var("CLAUDE_RDEP").is_ok();
     if result.pages.is_empty()
         || !result.endnotes.is_empty()
         || result.pages.iter().any(|p| p.column_contents.len() != 1 || p.column_contents[0].zone_layout.is_some())
     {
+        if dep {
+            println!("RDEP\tskip\t{}\t{}\t{}", result.pages.len(), result.endnotes.len(), result.pages.iter().filter(|p| p.column_contents.len() != 1 || p.column_contents[0].zone_layout.is_some()).count());
+        }
         return;
     }
-    let Some((page_count, _, tops, line_pages)) = simulate_full(doc, sec) else { return };
+    let Some((page_count, _, tops, line_pages)) = simulate_full(doc, sec) else {
+        if dep {
+            println!("RDEP\tnone\t{}", result.pages.len());
+        }
+        return;
+    };
+    if dep {
+        println!("RDEP\tok\t{}\t{}\t{}\t{}", page_count, result.wrap_around_paras.len(), result.hidden_empty_paras.len(), result.pre_emitted_host_paras.len());
+    }
     let table_page = |pi: usize, ci: usize| tops.iter().find(|t| t.0 == pi && t.1 == ci).map(|t| t.2);
     let para_page = |pi: usize| line_pages.get(pi).and_then(|v| v.first().copied());
     let mut buckets: Vec<Vec<PageItem>> = vec![Vec::new(); page_count as usize];
@@ -1435,6 +1526,32 @@ pub fn rebucket_pages(doc: &Document, sec: &Section, result: &mut crate::rendere
             };
             let pg = para_page(pi).unwrap_or(page.page_index + 1 - result.pages[0].page_index);
             footnotes[(pg.max(1) as usize - 1).min(page_count as usize - 1)].push(n.clone());
+        }
+    }
+    if std::env::var("CLAUDE_OLD_ITEMS").is_err() {
+        let mut old_split: std::collections::HashMap<(usize, usize), Vec<PageItem>> = std::collections::HashMap::new();
+        for page in &result.pages {
+            for col in &page.column_contents {
+                for item in &col.items {
+                    if let PageItem::PartialTable { para_index, control_index, .. } = item {
+                        if dep && !sec.paragraphs[*para_index].rule_split.iter().any(|f| f.0 == *control_index) {
+                            println!("RDEP\toldsplit\t{}\t{}", para_index, control_index);
+                        }
+                        old_split.entry((*para_index, *control_index)).or_default().push(item.clone());
+                    }
+                }
+            }
+        }
+        let direct = direct_items(sec, page_count, &tops, &line_pages, &old_split);
+        for (i, items) in direct.into_iter().enumerate() {
+            // 미주 구분선 같은 그 밖의 항목은 옛 조판 것을 둔다
+            let rest: Vec<PageItem> = buckets[i]
+                .iter()
+                .filter(|x| !matches!(x, PageItem::FullParagraph { .. } | PageItem::PartialParagraph { .. } | PageItem::Table { .. } | PageItem::PartialTable { .. } | PageItem::Shape { .. }))
+                .cloned()
+                .collect();
+            buckets[i] = items;
+            buckets[i].extend(rest);
         }
     }
     let _ = doc;
