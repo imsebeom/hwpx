@@ -195,14 +195,6 @@ impl LayoutEngine {
         let top_extra = if direction == Some(CaptionDirection::Top) { caption_height + caption_spacing } else { 0.0 };
         let flow_y = if inline_x_override.is_some() {
             y_start + top_extra
-        } else if depth == 0
-            && self.pre_emitted_host_paras.borrow().contains(&table_meta.map_or(usize::MAX, |m| m.0))
-            && para_y.is_some_and(|v| (v - col_area.y).abs() < 1.0)
-        {
-            // 글 줄만 앞쪽에 남고 통째로 넘어온 표는 오프셋을 버린다
-            let mut t = table.clone();
-            t.common.vertical_offset = 0;
-            self.compute_table_y_position(&t, table_height, col_area.y, col_area, depth, caption_height, caption_spacing, para_y, allow_para_top_bleed)
         } else {
             let v = self.compute_table_y_position(table, table_height, y_start, col_area, depth, caption_height, caption_spacing, para_y, allow_para_top_bleed);
             if depth > 0 { v + top_extra } else { v }

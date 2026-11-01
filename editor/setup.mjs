@@ -938,9 +938,13 @@ const RUST_PATCHES = [
     ['rule-table-sweep', 'src/diagnostics/ir_field_sweep.rs'],
     ['rule-table-mod', 'src/renderer/layout.rs'],
     ['rule-table-full', 'src/renderer/layout/table_layout.rs'],
-    ['rule-table-deferred', 'src/document_core/queries/rendering.rs'],
     ['rule-table-edit', 'src/document_core/commands/text_editing.rs'],
     ['rule-table-norm', 'src/document_core/queries/rendering.rs'],
+    ['rule-table-pages', 'src/document_core/queries/rendering.rs'],
+    ['rule-table-typeset-pub', 'src/renderer/typeset.rs'],
+    ['rule-table-valign', 'src/renderer/style_resolver.rs'],
+    ['rule-table-job', 'src/document_core/mod.rs'],
+    ['rule-table-deferred2', 'src/document_core/queries/rendering.rs'],
     ['rule-table-tests', 'src/wasm_api/tests.rs'],
     ['rule-table-partial', 'src/renderer/layout/table_partial.rs'],
     ['rule-text-no-tail-patch', 'src/document_core/queries/rendering.rs'],
@@ -977,7 +981,8 @@ if (hasRust && (RUST_PATCHES.some((p) => !builtIds.includes(p.id)) || !builtIds.
     let src = fs.readFileSync(f, 'utf8');
     // 이미 빌드한 소스는 표지로 본다. 처음 적용할 때는 표지가 다른 패치 주석에 있을 수 있어 첫 조각 전체로 본다
     const plain = src.replace(/\r\n/g, '\n');
-    if (builtIds.includes(p.id) || !p.blocks ? plain.includes(p.done) : plain.includes(p.blocks[0].replace)) continue;
+    if (builtIds.includes(p.id)) continue;
+    if (!p.blocks ? plain.includes(p.done) : plain.includes(p.blocks[0].replace)) continue;
     const eol = (s) => (src.includes('\r\n') ? s.replace(/\r?\n/g, '\r\n') : s);   // 태그 판 소스는 CRLF 다
     if (p.blocks) {
       for (const [i, b] of p.blocks.entries()) {
