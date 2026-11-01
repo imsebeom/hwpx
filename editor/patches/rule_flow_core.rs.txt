@@ -1448,13 +1448,25 @@ fn direct_items(
 /// 옛 조판의 항목을 규칙이 정한 쪽으로 옮긴다. 항목(그리기 정보)은 그대로 쓴다
 pub fn rebucket_pages(doc: &Document, sec: &Section, result: &mut crate::renderer::pagination::PaginationResult) {
     use crate::renderer::pagination::{FootnoteSource, PageItem};
+    let dep = std::env::var("CLAUDE_RDEP").is_ok();
     if result.pages.is_empty()
         || !result.endnotes.is_empty()
         || result.pages.iter().any(|p| p.column_contents.len() != 1 || p.column_contents[0].zone_layout.is_some())
     {
+        if dep {
+            println!("RDEP\tskip\t{}\t{}\t{}", result.pages.len(), result.endnotes.len(), result.pages.iter().filter(|p| p.column_contents.len() != 1 || p.column_contents[0].zone_layout.is_some()).count());
+        }
         return;
     }
-    let Some((page_count, _, tops, line_pages)) = simulate_full(doc, sec) else { return };
+    let Some((page_count, _, tops, line_pages)) = simulate_full(doc, sec) else {
+        if dep {
+            println!("RDEP\tnone\t{}", result.pages.len());
+        }
+        return;
+    };
+    if dep {
+        println!("RDEP\tok\t{}\t{}\t{}\t{}", page_count, result.wrap_around_paras.len(), result.hidden_empty_paras.len(), result.pre_emitted_host_paras.len());
+    }
     let table_page = |pi: usize, ci: usize| tops.iter().find(|t| t.0 == pi && t.1 == ci).map(|t| t.2);
     let para_page = |pi: usize| line_pages.get(pi).and_then(|v| v.first().copied());
     let mut buckets: Vec<Vec<PageItem>> = vec![Vec::new(); page_count as usize];
@@ -1522,6 +1534,9 @@ pub fn rebucket_pages(doc: &Document, sec: &Section, result: &mut crate::rendere
             for col in &page.column_contents {
                 for item in &col.items {
                     if let PageItem::PartialTable { para_index, control_index, .. } = item {
+                        if dep && !sec.paragraphs[*para_index].rule_split.iter().any(|f| f.0 == *control_index) {
+                            println!("RDEP\toldsplit\t{}\t{}", para_index, control_index);
+                        }
                         old_split.entry((*para_index, *control_index)).or_default().push(item.clone());
                     }
                 }
