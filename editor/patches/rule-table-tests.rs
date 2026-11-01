@@ -26,38 +26,29 @@
             "{label}: committed cut chain must match the full-pagination oracle"
         );
 // ==== replace ====
-        // [claude-hwpx rule-table] HWPX 조각은 규칙 값이라 바뀐 수는 옛 조판의 113 과 다르다. 전체 쪽 나누기와 같은지는 삭제 시험이 본다
-        assert!(
-            transient_cuts.iter().zip(&committed_cuts).filter(|(before, after)| before != after).count() == 113 || label == "hwpx",
-            "{label}: committed cut chain must match the full-pagination oracle"
-        );
-// ==== next ====
-        for key in ["pageIndex", "x", "y", "height", "cellOverflowed"] {
-            assert_eq!(
-                transient_rect_json.get(key),
-                flushed_rect_json.get(key),
-                "{label}: transient cursor field {key} must equal flush oracle"
-            );
-        }
-        assert_eq!(
-            transient_rect_json.get("cellBounds"),
-// ==== replace ====
-        // [claude-hwpx rule-table] 쪽 나누기를 미룬 동안 HWPX 표는 낡은 규칙 값 대신 옛 경로로 그려 y 와 칸 경계가 조금 다르다
-        let keys: &[&str] = if label == "hwpx" { &["pageIndex", "height", "cellOverflowed"] } else { &["pageIndex", "x", "y", "height", "cellOverflowed"] };
-        for key in keys {
-            assert_eq!(
-                transient_rect_json.get(*key),
-                flushed_rect_json.get(*key),
-                "{label}: transient cursor field {key} must equal flush oracle"
-            );
-        }
+        // [claude-hwpx rule-table] HWPX 조각은 규칙 값이라 전체 쪽 나누기와 직접 비교한다
         if label == "hwpx" {
-            let dy = transient_rect_json["y"].as_f64().unwrap() - flushed_rect_json["y"].as_f64().unwrap();
-            assert!(dy.abs() <= 2.0, "{label}: transient cursor y {dy}");
-            continue;
+            let mut oracle = HwpDocument::from_bytes(&bytes).expect("load oracle");
+            oracle
+                .insert_text_in_cell_native(0, 0, 2, 2, 5, 130, &"1".repeat(boundary_inserts))
+                .expect("full-pagination oracle state");
+            assert_eq!(committed_cuts, issue2214_target_cuts(&oracle), "{label}: committed cut chain must match the full-pagination oracle");
+        } else {
+            assert_eq!(
+                transient_cuts
+                    .iter()
+                    .zip(&committed_cuts)
+                    .filter(|(before, after)| before != after)
+                    .count(),
+                113,
+                "{label}: committed cut chain must match the full-pagination oracle"
+            );
         }
-        assert_eq!(
-            transient_rect_json.get("cellBounds"),
+// ==== next ====
+        let expected_bounds_h = if label == "hwpx" { 947.8 } else { 945.9 };
+// ==== replace ====
+        // [claude-hwpx rule-table] HWPX 칸 조각 높이는 규칙 값이다
+        let expected_bounds_h = if label == "hwpx" { 938.2 } else { 945.9 };
 // ==== next ====
         let click_y = if path.ends_with(".hwpx") { 1063.0 } else { 1057.3 };
         let legacy_bottom = legacy["y"].as_f64().unwrap() + legacy["height"].as_f64().unwrap();

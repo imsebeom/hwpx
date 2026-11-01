@@ -923,6 +923,7 @@ fn split_table_frags(doc: &Document, t: &Table, first_room: i32, page_room: i32)
             start_h: placed.iter().filter(|x| x.continued && cells[x.cell].rs == 1).map(|x| x.h).max(),
             end_h: if last_cut { Some(bottom - ly - cs) } else { None },
             height: frag_h,
+            rooms: (first_room, page_room),
             rows: row_of.iter().map(|x| x.0).zip(row_ys.iter().copied()).collect(),
             head_rows: if head_h > 0 { head_n } else { 0 },
             cells: placed
@@ -1289,7 +1290,8 @@ fn simulate_full(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>,
                     f.floats.push((top, top + a + h + b));
                     continue;
                 };
-                let can_split = !matches!(t.page_break, TablePageBreak::None);
+                // 세로쓰기 칸이 있는 표는 나누지 않는다
+                let can_split = !matches!(t.page_break, TablePageBreak::None) && t.cells.iter().all(|k| k.text_direction == 0);
                 // 함께 앵커된 뒤 표도 쪼개지 않고 다음 쪽으로 간다
                 let tables_here = tb[i].iter().filter(|&&k| matches!(p.controls[k], Control::Table(_))).count();
                 if f.carried.is_empty() && tables_here >= 2 && tb[i][0] != ci && top + a + h + b >= bh {
@@ -1447,29 +1449,69 @@ fn cell_plans(doc: &Document, t: &Table) -> Option<Vec<(i32, Vec<RuleCellItem>)>
         .collect()
 }
 
-fn collect_rows(doc: &Document, ps: &[Paragraph], out: &mut Vec<(Option<Vec<i32>>, Option<Vec<(i32, Vec<RuleCellItem>)>>)>) {
+type RowPlan = (Option<Vec<i32>>, Option<Vec<(i32, Vec<RuleCellItem>)>>);
+
+fn collect_shape(doc: &Document, s: &crate::model::shape::ShapeObject, out: &mut Vec<RowPlan>) {
+    use crate::model::shape::ShapeObject;
+    if let ShapeObject::Group(g) = s {
+        for k in &g.children {
+            collect_shape(doc, k, out);
+        }
+    } else if let Some(tb) = s.drawing().and_then(|d| d.text_box.as_ref()) {
+        collect_rows(doc, &tb.paragraphs, out);
+    }
+}
+
+fn collect_rows(doc: &Document, ps: &[Paragraph], out: &mut Vec<RowPlan>) {
     for p in ps {
         for c in &p.controls {
-            if let Control::Table(t) = c {
-                out.push((row_heights(doc, t), cell_plans(doc, t)));
-                for cell in &t.cells {
-                    collect_rows(doc, &cell.paragraphs, out);
+            match c {
+                Control::Table(t) => {
+                    out.push((row_heights(doc, t), cell_plans(doc, t)));
+                    for cell in &t.cells {
+                        collect_rows(doc, &cell.paragraphs, out);
+                    }
                 }
+                Control::Header(h) => collect_rows(doc, &h.paragraphs, out),
+                Control::Footer(h) => collect_rows(doc, &h.paragraphs, out),
+                Control::Footnote(h) => collect_rows(doc, &h.paragraphs, out),
+                Control::Endnote(h) => collect_rows(doc, &h.paragraphs, out),
+                Control::Shape(s) => collect_shape(doc, s, out),
+                _ => {}
             }
         }
     }
 }
 
-fn assign_rows(ps: &mut [Paragraph], it: &mut std::vec::IntoIter<(Option<Vec<i32>>, Option<Vec<(i32, Vec<RuleCellItem>)>>)>) {
+fn assign_shape(s: &mut crate::model::shape::ShapeObject, it: &mut std::vec::IntoIter<RowPlan>) {
+    use crate::model::shape::ShapeObject;
+    if let ShapeObject::Group(g) = s {
+        for k in &mut g.children {
+            assign_shape(k, it);
+        }
+    } else if let Some(tb) = s.drawing_mut().and_then(|d| d.text_box.as_mut()) {
+        assign_rows(&mut tb.paragraphs, it);
+    }
+}
+
+fn assign_rows(ps: &mut [Paragraph], it: &mut std::vec::IntoIter<RowPlan>) {
     for p in ps {
         for c in &mut p.controls {
-            if let Control::Table(t) = c {
-                let (rows, plans) = it.next().unwrap_or((None, None));
-                t.rule_rows = rows;
-                t.rule_cells = plans;
-                for cell in &mut t.cells {
-                    assign_rows(&mut cell.paragraphs, it);
+            match c {
+                Control::Table(t) => {
+                    let (rows, plans) = it.next().unwrap_or((None, None));
+                    t.rule_rows = rows;
+                    t.rule_cells = plans;
+                    for cell in &mut t.cells {
+                        assign_rows(&mut cell.paragraphs, it);
+                    }
                 }
+                Control::Header(h) => assign_rows(&mut h.paragraphs, it),
+                Control::Footer(h) => assign_rows(&mut h.paragraphs, it),
+                Control::Footnote(h) => assign_rows(&mut h.paragraphs, it),
+                Control::Endnote(h) => assign_rows(&mut h.paragraphs, it),
+                Control::Shape(s) => assign_shape(s, it),
+                _ => {}
             }
         }
     }
@@ -1480,10 +1522,34 @@ pub fn fill_rule_rows(doc: &mut Document) {
     let mut vals = Vec::new();
     for sec in &doc.sections {
         collect_rows(doc, &sec.paragraphs, &mut vals);
+        for m in &sec.section_def.master_pages {
+            collect_rows(doc, &m.paragraphs, &mut vals);
+        }
     }
     let mut it = vals.into_iter();
     for sec in &mut doc.sections {
         assign_rows(&mut sec.paragraphs, &mut it);
+        for m in &mut sec.section_def.master_pages {
+            assign_rows(&mut m.paragraphs, &mut it);
+        }
+    }
+}
+
+/// 편집한 본문 표 하나의 규칙 값을 다시 잰다. 쪽 나누기를 미룬 동안 그리기가 이 값을 쓴다
+pub fn refresh_table(doc: &mut Document, si: usize, pi: usize, ci: usize) {
+    let p = &doc.sections[si].paragraphs[pi];
+    let Some(Control::Table(t)) = p.controls.get(ci) else { return };
+    let rows = row_heights(doc, t);
+    let plans = cell_plans(doc, t);
+    let rooms = p.rule_split.iter().find(|f| f.0 == ci).and_then(|f| f.5.first()).map(|f| f.rooms);
+    let frags = rooms.and_then(|(a, b)| split_table_frags(doc, t, a, b)).map(|x| x.1);
+    let p = &mut doc.sections[si].paragraphs[pi];
+    if let (Some(d), Some(entry)) = (frags, p.rule_split.iter_mut().find(|f| f.0 == ci)) {
+        entry.5 = d;
+    }
+    if let Some(Control::Table(t)) = p.controls.get_mut(ci) {
+        t.rule_rows = rows;
+        t.rule_cells = plans;
     }
 }
 

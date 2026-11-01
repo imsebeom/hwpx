@@ -1,25 +1,19 @@
 // ==== find ====
-        // ── 5. 표 노드 생성 ──
-// ==== replace ====
-        // [claude-hwpx rule-table] 칸에 글 문단만 있는 표는 규칙 조각대로 그린다
-        let rule_node = match paragraphs.get(para_index) {
-            Some(p) if enclosing_cell_ctx.is_none() && !row_cursor_is_nested => self.rule_partial_node(tree, table, p, para_index, control_index, start_row, end_row, section_index, styles, outline_numbering_id, col_area, bin_data_content, &row_col_x, table_x, table_y),
-            _ => None,
+            Some(Control::Table(t)) => t,
+            _ => return y_start,
         };
-        if std::env::var("CLAUDE_RTAB").is_ok() {
-            eprintln!("RTAB partial {}", if rule_node.is_some() { "new" } else { "old" });
-        }
-        let partial_table_height = rule_node.as_ref().map_or(partial_table_height, |n| n.bbox.height);
-        if let Some(node) = rule_node {
-            col_node.children.push(node);
-        } else {
-        // ── 5. 표 노드 생성 ──
-// ==== next ====
-        col_node.children.push(table_node);
-
-        // ── 캡션 렌더링 ──
+        let repeat_fragment_outer_margin = repeats_native_empty_host_rowbreak_fragment_margin(
 // ==== replace ====
-        col_node.children.push(table_node);
+            Some(Control::Table(t)) => t,
+            _ => return y_start,
+        };
+        // [claude-hwpx rule-table] 나뉜 표는 규칙 조각대로 그린다
+        if enclosing_cell_ctx.is_none() && !row_cursor_is_nested {
+            if let Some(y) = self.rule_partial_enter(tree, col_node, outer_table, para, para_index, control_index, start_row, end_row, section_index, styles, outline_numbering_id, col_area, y_start, bin_data_content, host_margin_left, host_margin_right) {
+                return y;
+            }
         }
-
-        // ── 캡션 렌더링 ──
+        if std::env::var("CLAUDE_RTAB").is_ok() {
+            eprintln!("RTAB partial old");
+        }
+        let repeat_fragment_outer_margin = repeats_native_empty_host_rowbreak_fragment_margin(

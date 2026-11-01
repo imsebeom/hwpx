@@ -939,6 +939,8 @@ const RUST_PATCHES = [
     ['rule-table-mod', 'src/renderer/layout.rs'],
     ['rule-table-full', 'src/renderer/layout/table_layout.rs'],
     ['rule-table-deferred', 'src/document_core/queries/rendering.rs'],
+    ['rule-table-edit', 'src/document_core/commands/text_editing.rs'],
+    ['rule-table-norm', 'src/document_core/queries/rendering.rs'],
     ['rule-table-tests', 'src/wasm_api/tests.rs'],
     ['rule-table-partial', 'src/renderer/layout/table_partial.rs'],
     ['rule-text-no-tail-patch', 'src/document_core/queries/rendering.rs'],

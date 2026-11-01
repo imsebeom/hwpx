@@ -7,6 +7,8 @@
     pub end_h: Option<i32>,
     /// 조각 높이
     pub height: i32,
+    /// 이 표를 나눈 공간 (첫 조각, 뒤 조각)
+    pub rooms: (i32, i32),
     /// 이 조각에 놓인 (행, 조각 위 끝 기준 위치)
     pub rows: Vec<(usize, i32)>,
     /// 앞에 다시 그리는 머리 행 수

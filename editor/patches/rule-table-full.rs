@@ -6,8 +6,8 @@
         physical_outer_box_paint_inset: bool,
     ) -> f64 {
         // [claude-hwpx rule-table] 표는 규칙 빌더로 그린다
-        if nested_split.is_none() && !table.cells.is_empty() {
-            if let Some(y) = self.rule_table_enter(tree, col_node, table, section_index, styles, outline_numbering_id, col_area, y_start, bin_data_content, depth, table_meta, host_alignment, enclosing_cell_ctx.as_ref(), host_margin_left, host_margin_right, inline_x_override, para_y, allow_para_top_bleed, physical_outer_box_paint_inset) {
+        if !table.cells.is_empty() && nested_split.is_none_or(|s| s.recursive_cut.is_none()) {
+            if let Some(y) = self.rule_table_enter(tree, col_node, table, section_index, styles, outline_numbering_id, col_area, y_start, bin_data_content, depth, table_meta, host_alignment, enclosing_cell_ctx.as_ref(), host_margin_left, host_margin_right, inline_x_override, para_y, allow_para_top_bleed, physical_outer_box_paint_inset, nested_split.map(|s| (s.start_row, s.end_row))) {
                 return y;
             }
         }
