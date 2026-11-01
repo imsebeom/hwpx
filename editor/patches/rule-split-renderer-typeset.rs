@@ -8,14 +8,7 @@ let issue2424_pages_before = st.pages.len();
 
         // 규칙이 나눈 표는 그 조각대로 놓는다
         st.ensure_page();
-        let rule_split = para.rule_split.iter().find(|x| x.0 == ctrl_idx).filter(|x| {
-            st.col_count == 1
-                && x.1 as usize == st.pages.len() - 1
-                && !para.text.chars().any(|c| c >= ' ')
-                && !table.cells.iter().any(|c| {
-                    c.paragraphs.iter().any(|q| q.controls.iter().any(|k| matches!(k, crate::model::control::Control::Footnote(_))))
-                })
-        });
+        let rule_split = para.rule_split.iter().find(|x| x.0 == ctrl_idx).filter(|_| st.col_count == 1);
         if let Some((_, _, a, b, last, frags)) = rule_split {
             let px = |h: i32| crate::renderer::hwpunit_to_px(h, self.dpi);
             let n = frags.len();
