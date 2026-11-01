@@ -239,7 +239,7 @@ build(
     [
         (
             [para(LONG) for i in range(30)],
-            col(2, same=False, widths=[(14000, 1200), (32988, 0)]),
+            col(2, same=False, widths=[(14000, 1200), (17568, 0)]),
         )
     ],
 )
