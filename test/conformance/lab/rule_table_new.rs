@@ -58,32 +58,16 @@ struct Place<'a> {
     table_y: f64,
 }
 
-/// 새 빌더가 받는 표: 모든 칸이 가로쓰기이고 글자처럼 취급 아닌 수식이 없다. 칸 안 표까지 본다
+/// 새 빌더가 받는 표: 글자처럼 취급 아닌 수식이 없다
 fn ready(t: &Table) -> bool {
     t.cells.iter().all(|c| {
-        c.text_direction == 0
-            && c.paragraphs.iter().all(|p| {
-                p.controls.iter().all(|k| match k {
-                    Control::Equation(e) => e.common.treat_as_char,
-                    _ => true,
-                })
-            })
-    })
-}
-
-/// 규칙 값을 적은 뒤 문단 줄이 바뀌지 않았는가. 쪽 나누기를 미룬 편집 중에는 값이 낡아 옛 경로로 그린다
-fn plan_fresh(t: &Table) -> bool {
-    let Some(plans) = &t.rule_cells else { return false };
-    plans.len() == t.cells.len()
-        && t.cells.iter().zip(plans).all(|(c, plan)| {
-            c.paragraphs.iter().enumerate().all(|(pi, p)| {
-                let src = if p.line_segs.is_empty() { &p.rule_lines } else { &p.line_segs };
-                let heads = src.iter().filter(|s| s.tag & (1 << 17) != 0).count();
-                let n = if heads == 0 { src.len() } else { heads };
-                let planned = plan.1.iter().filter(|it| matches!(it, RuleCellItem::Line { para, .. } if *para == pi)).count();
-                planned == n
+        c.paragraphs.iter().all(|p| {
+            p.controls.iter().all(|k| match k {
+                Control::Equation(e) => e.common.treat_as_char,
+                _ => true,
             })
         })
+    })
 }
 
 /// 칸 흐름 조각을 격자 자리로 옮긴다. rows 는 grid 안 base 부터 놓인 행이다
@@ -107,6 +91,18 @@ fn slot_of<'a>(t: &Table, x: &'a RuleFragCell, rows: &[usize], base: usize) -> O
 }
 
 impl LayoutEngine {
+    /// 행마다 열 경계와 표 폭
+    fn rule_table_columns(&self, table: &Table) -> Option<(Vec<Vec<f64>>, f64)> {
+        let cols = table.col_count as usize;
+        let spacing = hwpunit_to_px(table.cell_spacing as i32, self.dpi);
+        let col_widths = self.resolve_column_widths(table, cols);
+        let scale = self.render_table_width_scale(table);
+        let row_col_x = build_row_col_x(table, &col_widths, cols, table.row_count as usize, spacing, self.dpi, scale).ok()?;
+        let col_total: f64 = col_widths.iter().sum::<f64>() + spacing * cols.saturating_sub(1) as f64;
+        let width = row_col_x.iter().filter_map(|r| r.last().copied()).fold(col_total, f64::max);
+        Some((row_col_x, width))
+    }
+
     /// 표 전체를 놓고 다음 y 를 돌려준다. 적격이 아니면 None
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn rule_table_enter(
@@ -130,11 +126,9 @@ impl LayoutEngine {
         para_y: Option<f64>,
         allow_para_top_bleed: bool,
         physical_outer_box_paint_inset: bool,
+        row_range: Option<(usize, usize)>,
     ) -> Option<f64> {
         if !styles.rule_lines() || std::env::var("CLAUDE_OLD_TABLE").is_ok() || !ready(table) {
-            return None;
-        }
-        if !plan_fresh(table) {
             return None;
         }
         let heights = table.rule_rows.as_ref()?;
@@ -152,6 +146,12 @@ impl LayoutEngine {
             y += h + cs;
             ys.push(y);
         }
+        // 칸 안 표 조각은 그 행 범위만 놓는다. 위 행에서 시작한 칸의 내용은 그 행 범위에 있다
+        let (from_row, to_row) = row_range.unwrap_or((0, rows));
+        if from_row >= to_row || to_row > rows {
+            return None;
+        }
+        let shift = ys[from_row] - cs;
         let mut slots = Vec::with_capacity(table.cells.len());
         for (i, c) in table.cells.iter().enumerate() {
             let r = c.row as usize;
@@ -159,27 +159,26 @@ impl LayoutEngine {
             if r >= rows || end <= r {
                 return None;
             }
+            if end <= from_row || r >= to_row {
+                continue;
+            }
+            let (a, b) = (r.max(from_row), end.min(to_row));
             slots.push(Slot {
                 cell: i,
-                y: ys[r],
-                h: ys[end] - ys[r] - cs,
+                y: ys[a] - shift,
+                h: ys[b] - ys[a] - cs,
                 items: &plans[i].1,
                 content: plans[i].0,
-                idle: false,
-                piece: false,
-                top: r,
-                span: end - r,
+                idle: r < from_row,
+                piece: a != r || b != end,
+                top: a - from_row,
+                span: b - a,
             });
         }
-        let grid = Grid { rows: (0..rows).collect(), ys, slots };
+        let grid = Grid { rows: (from_row..to_row).collect(), ys: ys[from_row..=to_row].iter().map(|y| y - shift).collect(), slots };
 
         let px = |h: i32| hwpunit_to_px(h, self.dpi);
-        let col_widths = self.resolve_column_widths(table, cols);
-        let scale = self.render_table_width_scale(table);
-        let spacing = px(cs);
-        let row_col_x = build_row_col_x(table, &col_widths, cols, rows, spacing, self.dpi, scale).ok()?;
-        let col_total: f64 = col_widths.iter().sum::<f64>() + spacing * cols.saturating_sub(1) as f64;
-        let table_width = row_col_x.iter().filter_map(|r| r.last().copied()).fold(col_total, f64::max);
+        let (row_col_x, table_width) = self.rule_table_columns(table)?;
         let table_height = px(*grid.ys.last()?);
 
         let (caption_height, caption_spacing) = match &table.caption {
@@ -215,7 +214,7 @@ impl LayoutEngine {
         };
 
         let place = Place { section_index, outline_numbering_id, col_area, bin_data_content, table_meta, enclosing, depth, table_x, table_y };
-        let node = self.rule_table_draw(tree, table, styles, &row_col_x, &place, &grid, true)?;
+        let node = self.rule_table_draw(tree, table, styles, &row_col_x, &place, &grid, row_range.is_none())?;
         if std::env::var("CLAUDE_RTAB").is_ok() {
             eprintln!("RTAB {} new", if depth == 0 { "full" } else { "nested" });
         }
@@ -268,11 +267,12 @@ impl LayoutEngine {
         })
     }
 
-    /// 나뉜 표 조각의 트리. 규칙 조각이 없거나 적격이 아니면 None
+    /// 나뉜 표 조각을 놓고 다음 y 를 돌려준다. 규칙 조각이 없거나 적격이 아니면 None
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn rule_partial_node(
+    pub(crate) fn rule_partial_enter(
         &self,
         tree: &mut PageLayoutContext,
+        col_node: &mut RenderNode,
         table: &Table,
         para: &Paragraph,
         para_index: usize,
@@ -283,15 +283,12 @@ impl LayoutEngine {
         styles: &ResolvedStyleSet,
         outline_numbering_id: u16,
         col_area: &LayoutRect,
+        y_start: f64,
         bin_data_content: &[BinDataContent],
-        row_col_x: &[Vec<f64>],
-        table_x: f64,
-        table_y: f64,
-    ) -> Option<RenderNode> {
+        host_margin_left: f64,
+        host_margin_right: f64,
+    ) -> Option<f64> {
         if !styles.rule_lines() || std::env::var("CLAUDE_OLD_TABLE").is_ok() || !ready(table) {
-            return None;
-        }
-        if !plan_fresh(table) {
             return None;
         }
         let frags = &para.rule_split.iter().find(|f| f.0 == control_index)?.5;
@@ -324,6 +321,29 @@ impl LayoutEngine {
         grid.rows.extend(rows);
         grid.ys.extend(fr.rows.iter().map(|x| x.1));
         grid.ys.push(fr.height);
+        let px = |h: i32| hwpunit_to_px(h, self.dpi);
+        let (row_col_x, table_width) = self.rule_table_columns(table)?;
+        let height = px(fr.height);
+        let first = k == 0;
+        let last = k + 1 == frags.len();
+        let (cap_h, cap_gap, cap_w, direction, cap_align) = match &table.caption {
+            Some(c) => (self.calculate_caption_height(&table.caption, styles), px(c.spacing as i32), px(c.width as i32), Some(c.direction), Some(c.vert_align)),
+            None => (0.0, 0.0, 0.0, None, None),
+        };
+        let pw = self.current_paper_width.get();
+        let paper_w = if pw > 0.0 { Some(pw) } else { None };
+        let mut table_x = self.compute_table_x_position(table, table_width, col_area, 0, Alignment::Left, host_margin_left, host_margin_right, None, paper_w);
+        if direction == Some(CaptionDirection::Left) {
+            table_x += cap_w + cap_gap;
+        }
+        // 첫 조각은 규칙 위치, 뒤 조각은 쪽 맨 위에 바깥 위 여백을 두고 놓인다
+        let table_y = if first {
+            col_area.y + px(table.rule_top?.1)
+        } else if matches!(table.common.vert_rel_to, VertRelTo::Para) {
+            y_start + px(table.outer_margin_top as i32)
+        } else {
+            y_start
+        };
         let place = Place {
             section_index,
             outline_numbering_id,
@@ -335,17 +355,48 @@ impl LayoutEngine {
             table_x,
             table_y,
         };
-        self.rule_table_draw(tree, table, styles, row_col_x, &place, &grid, false)
+        let node = self.rule_table_draw(tree, table, styles, &row_col_x, &place, &grid, false)?;
+        if std::env::var("CLAUDE_RTAB").is_ok() {
+            eprintln!("RTAB partial new");
+        }
+        col_node.children.push(node);
+        if let Some(caption) = &table.caption {
+            let at = match caption.direction {
+                CaptionDirection::Top if first => Some((table_x, table_width, table_y - cap_h - cap_gap)),
+                CaptionDirection::Bottom if last => Some((table_x, table_width, table_y + height + cap_gap)),
+                CaptionDirection::Left | CaptionDirection::Right => {
+                    let x = if direction == Some(CaptionDirection::Left) { table_x - cap_w - cap_gap } else { table_x + table_width + cap_gap };
+                    let y = match cap_align {
+                        Some(CaptionVertAlign::Center) => table_y + (height - cap_h).max(0.0) / 2.0,
+                        Some(CaptionVertAlign::Bottom) => table_y + (height - cap_h).max(0.0),
+                        _ => table_y,
+                    };
+                    Some((x, cap_w, y))
+                }
+                _ => None,
+            };
+            if let Some((x, w, y)) = at {
+                let ctx = CellContext {
+                    in_textbox: false,
+                    parent_para_index: para_index,
+                    path: vec![CellPathEntry { control_index, cell_index: 65534, cell_para_index: 0, text_direction: 0 }],
+                };
+                self.layout_caption(tree, col_node, caption, styles, col_area, x, w, y, &mut self.auto_counter.borrow_mut(), bin_data_content, Some(ctx));
+            }
+        }
+        let extra = match direction {
+            Some(CaptionDirection::Top) if first => cap_h + cap_gap,
+            Some(CaptionDirection::Bottom) if last => cap_h + cap_gap,
+            _ => 0.0,
+        };
+        Some(y_start + height + extra)
     }
 
-    /// 칸 문단을 조합한다. 줄 수가 규칙 코어와 다르면 None
+    /// 칸 문단을 조합한다
     fn rule_compose_cell(&self, paras: &[Paragraph]) -> Option<Vec<ComposedParagraph>> {
         let mut out = Vec::with_capacity(paras.len());
         for p in paras {
             let mut comp = compose_paragraph(p);
-            if comp.lines.len() != p.line_segs.len().max(p.rule_lines.len()) {
-                return None;
-            }
             let page = self.current_page_number.get();
             let total = self.total_pages.get();
             for k in &p.controls {
@@ -474,7 +525,12 @@ impl LayoutEngine {
                     height: px(inner.max(0)),
                 };
                 let base = cell_y + px(top + offset);
-                self.rule_cell_items(tree, &mut cell_node, table, s, comps, styles, at, &area, base)?;
+                if cell.text_direction != 0 {
+                    let ctx = at.enclosing.cloned();
+                    self.layout_vertical_cell_text(tree, &mut cell_node, comps, &cell.paragraphs, styles, &area, cell.vertical_align, cell.text_direction, at.section_index, at.table_meta, s.cell, table.cells.len(), ctx);
+                } else {
+                    self.rule_cell_items(tree, &mut cell_node, table, s, comps, styles, at, &area, base)?;
+                }
             }
             if let Some(bs) = style {
                 collect_cell_borders(&mut h_edges, &mut v_edges, c, s.top, cell.col_span as usize, s.span, &bs.borders);
@@ -545,11 +601,15 @@ impl LayoutEngine {
             // 코어의 줄은 띠 조각을 묶은 한 줄이다
             let src = if para.line_segs.is_empty() { &para.rule_lines } else { &para.line_segs };
             let heads: Vec<usize> = (0..src.len()).filter(|&k| src[k].tag & (1 << 17) != 0).collect();
-            let (first_seg, end_seg) = if heads.is_empty() {
+            let (first_seg, mut end_seg) = if heads.is_empty() {
                 (li, li + 1)
             } else {
                 (*heads.get(li)?, heads.get(li + 1).copied().unwrap_or(src.len()))
             };
+            // 글에 강제 줄 나눔이 있는데 저장 줄이 모자란 문단은 끝 줄이 나머지를 그린다
+            if end_seg >= src.len() {
+                end_seg = comp.lines.len();
+            }
             for seg in first_seg..end_seg.min(comp.lines.len()) {
                 // 문단 위 간격은 코어 위치에 이미 들어 있다
                 let numbered = if seg == 0 { self.apply_paragraph_numbering(Some(comp), para, styles, at.outline_numbering_id) } else { None };

@@ -31,6 +31,8 @@ BLOCKS = {
     pub end_h: Option<i32>,
     /// 조각 높이
     pub height: i32,
+    /// 이 표를 나눈 공간 (첫 조각, 뒤 조각)
+    pub rooms: (i32, i32),
     /// 이 조각에 놓인 (행, 조각 위 끝 기준 위치)
     pub rows: Vec<(usize, i32)>,
     /// 앞에 다시 그리는 머리 행 수
@@ -119,8 +121,8 @@ pub struct RuleFragCell {
                 """        physical_outer_box_paint_inset: bool,
     ) -> f64 {
         // [claude-hwpx rule-table] 표는 규칙 빌더로 그린다
-        if nested_split.is_none() && !table.cells.is_empty() {
-            if let Some(y) = self.rule_table_enter(tree, col_node, table, section_index, styles, outline_numbering_id, col_area, y_start, bin_data_content, depth, table_meta, host_alignment, enclosing_cell_ctx.as_ref(), host_margin_left, host_margin_right, inline_x_override, para_y, allow_para_top_bleed, physical_outer_box_paint_inset) {
+        if !table.cells.is_empty() && nested_split.is_none_or(|s| s.recursive_cut.is_none()) {
+            if let Some(y) = self.rule_table_enter(tree, col_node, table, section_index, styles, outline_numbering_id, col_area, y_start, bin_data_content, depth, table_meta, host_alignment, enclosing_cell_ctx.as_ref(), host_margin_left, host_margin_right, inline_x_override, para_y, allow_para_top_bleed, physical_outer_box_paint_inset, nested_split.map(|s| (s.start_row, s.end_row))) {
                 return y;
             }
         }
@@ -151,6 +153,79 @@ pub struct RuleFragCell {
         }
         self.pagination[section_index] = result;
         self.fill_rule_pos();
+""",
+            ),
+        ],
+    ),
+    "rule-table-edit": (
+        "src/document_core/commands/text_editing.rs",
+        [
+            (
+                """// ==== all ====
+        if !paginate_immediately {
+            let target_first_page =
+""",
+                """        // [claude-hwpx rule-table] 미룬 편집 중에도 그리기는 이 표의 규칙 값을 쓴다
+        if !paginate_immediately && matches!(self.source_format, crate::parser::FileFormat::Hwpx) {
+            crate::renderer::rule_flow::refresh_table(&mut self.document, section_idx, parent_para_idx, control_idx);
+        }
+        if !paginate_immediately {
+            let target_first_page =
+""",
+            ),
+        ],
+    ),
+    "rule-table-norm": (
+        "src/document_core/queries/rendering.rs",
+        [
+            (
+                """            let section = &self.document.sections[idx];
+            let pd = &section.section_def.page_def;
+            let body_area = PageAreas::from_page_def(pd).body_area;
+""",
+                """            // [claude-hwpx rule-table] HWPX 는 규칙 경로라 부동 이미지 스택 사본을 만들지 않는다
+            if matches!(self.source_format, crate::parser::FileFormat::Hwpx) {
+                out.push(None);
+                continue;
+            }
+            let section = &self.document.sections[idx];
+            let pd = &section.section_def.page_def;
+            let body_area = PageAreas::from_page_def(pd).body_area;
+""",
+            ),
+            (
+                """            for c in &mut p.controls {
+                if let crate::model::control::Control::Table(t) = c {
+                    table(t, styles, dpi);
+                }
+            }
+""",
+                """            for c in &mut p.controls {
+                use crate::model::control::Control;
+                match c {
+                    Control::Table(t) => table(t, styles, dpi),
+                    // 머리말, 꼬리말 안 표도 칸 줄을 채운다
+                    Control::Header(h) => {
+                        for q in &mut h.paragraphs {
+                            for k in &mut q.controls {
+                                if let Control::Table(t) = k {
+                                    table(t, styles, dpi);
+                                }
+                            }
+                        }
+                    }
+                    Control::Footer(h) => {
+                        for q in &mut h.paragraphs {
+                            for k in &mut q.controls {
+                                if let Control::Table(t) = k {
+                                    table(t, styles, dpi);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
 """,
             ),
         ],
@@ -188,40 +263,31 @@ pub struct RuleFragCell {
             "{label}: committed cut chain must match the full-pagination oracle"
         );
 """,
-                """        // [claude-hwpx rule-table] HWPX 조각은 규칙 값이라 바뀐 수는 옛 조판의 113 과 다르다. 전체 쪽 나누기와 같은지는 삭제 시험이 본다
-        assert!(
-            transient_cuts.iter().zip(&committed_cuts).filter(|(before, after)| before != after).count() == 113 || label == "hwpx",
-            "{label}: committed cut chain must match the full-pagination oracle"
-        );
+                """        // [claude-hwpx rule-table] HWPX 조각은 규칙 값이라 전체 쪽 나누기와 직접 비교한다
+        if label == "hwpx" {
+            let mut oracle = HwpDocument::from_bytes(&bytes).expect("load oracle");
+            oracle
+                .insert_text_in_cell_native(0, 0, 2, 2, 5, 130, &"1".repeat(boundary_inserts))
+                .expect("full-pagination oracle state");
+            assert_eq!(committed_cuts, issue2214_target_cuts(&oracle), "{label}: committed cut chain must match the full-pagination oracle");
+        } else {
+            assert_eq!(
+                transient_cuts
+                    .iter()
+                    .zip(&committed_cuts)
+                    .filter(|(before, after)| before != after)
+                    .count(),
+                113,
+                "{label}: committed cut chain must match the full-pagination oracle"
+            );
+        }
 """,
             ),
             (
-                """        for key in ["pageIndex", "x", "y", "height", "cellOverflowed"] {
-            assert_eq!(
-                transient_rect_json.get(key),
-                flushed_rect_json.get(key),
-                "{label}: transient cursor field {key} must equal flush oracle"
-            );
-        }
-        assert_eq!(
-            transient_rect_json.get("cellBounds"),
+                """        let expected_bounds_h = if label == "hwpx" { 947.8 } else { 945.9 };
 """,
-                """        // [claude-hwpx rule-table] 쪽 나누기를 미룬 동안 HWPX 표는 낡은 규칙 값 대신 옛 경로로 그려 y 와 칸 경계가 조금 다르다
-        let keys: &[&str] = if label == "hwpx" { &["pageIndex", "height", "cellOverflowed"] } else { &["pageIndex", "x", "y", "height", "cellOverflowed"] };
-        for key in keys {
-            assert_eq!(
-                transient_rect_json.get(*key),
-                flushed_rect_json.get(*key),
-                "{label}: transient cursor field {key} must equal flush oracle"
-            );
-        }
-        if label == "hwpx" {
-            let dy = transient_rect_json["y"].as_f64().unwrap() - flushed_rect_json["y"].as_f64().unwrap();
-            assert!(dy.abs() <= 2.0, "{label}: transient cursor y {dy}");
-            continue;
-        }
-        assert_eq!(
-            transient_rect_json.get("cellBounds"),
+                """        // [claude-hwpx rule-table] HWPX 칸 조각 높이는 규칙 값이다
+        let expected_bounds_h = if label == "hwpx" { 938.2 } else { 945.9 };
 """,
             ),
             (
@@ -239,25 +305,25 @@ pub struct RuleFragCell {
         "src/renderer/layout/table_partial.rs",
         [
             (
-                "        // ── 5. 표 노드 생성 ──\n",
-                """        // [claude-hwpx rule-table] 칸에 글 문단만 있는 표는 규칙 조각대로 그린다
-        let rule_node = match paragraphs.get(para_index) {
-            Some(p) if enclosing_cell_ctx.is_none() && !row_cursor_is_nested => self.rule_partial_node(tree, table, p, para_index, control_index, start_row, end_row, section_index, styles, outline_numbering_id, col_area, bin_data_content, &row_col_x, table_x, table_y),
-            _ => None,
+                """            Some(Control::Table(t)) => t,
+            _ => return y_start,
         };
-        if std::env::var("CLAUDE_RTAB").is_ok() {
-            eprintln!("RTAB partial {}", if rule_node.is_some() { "new" } else { "old" });
-        }
-        let partial_table_height = rule_node.as_ref().map_or(partial_table_height, |n| n.bbox.height);
-        if let Some(node) = rule_node {
-            col_node.children.push(node);
-        } else {
-        // ── 5. 표 노드 생성 ──
+        let repeat_fragment_outer_margin = repeats_native_empty_host_rowbreak_fragment_margin(
 """,
-            ),
-            (
-                "        col_node.children.push(table_node);\n\n        // ── 캡션 렌더링 ──\n",
-                "        col_node.children.push(table_node);\n        }\n\n        // ── 캡션 렌더링 ──\n",
+                """            Some(Control::Table(t)) => t,
+            _ => return y_start,
+        };
+        // [claude-hwpx rule-table] 나뉜 표는 규칙 조각대로 그린다
+        if enclosing_cell_ctx.is_none() && !row_cursor_is_nested {
+            if let Some(y) = self.rule_partial_enter(tree, col_node, outer_table, para, para_index, control_index, start_row, end_row, section_index, styles, outline_numbering_id, col_area, y_start, bin_data_content, host_margin_left, host_margin_right) {
+                return y;
+            }
+        }
+        if std::env::var("CLAUDE_RTAB").is_ok() {
+            eprintln!("RTAB partial old");
+        }
+        let repeat_fragment_outer_margin = repeats_native_empty_host_rowbreak_fragment_margin(
+""",
             ),
         ],
     ),
