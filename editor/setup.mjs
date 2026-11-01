@@ -856,6 +856,10 @@ const RUST_PATCHES = [
     ['rule-col-parser', 'src/parser/hwpx/section.rs'],
     ['rule-col-rendering', 'src/document_core/queries/rendering.rs'],
     ['rule-col-document', 'src/document_core/commands/document.rs'],
+    ['rule-col-insert-column', 'src/document_core/commands/table_ops.rs'],
+    ['rule-col-note-layout', 'src/renderer/layout.rs'],
+    ['rule-col-note-number', 'src/renderer/page_number.rs'],
+    ['rule-col-note-page-layout', 'src/renderer/page_layout.rs'],
   ].flatMap(([id, file]) => {
     const blocks = fs.readFileSync(path.join(HERE, 'patches', `${id}.rs`), 'utf8').replace(/\r\n/g, '\n')
       .replace(/^\/\/ ==== find ====\n/, '').split('\n// ==== next ====\n').map((b) => b.split('\n// ==== replace ====\n'));

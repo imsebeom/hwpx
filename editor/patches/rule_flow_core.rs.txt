@@ -1271,7 +1271,12 @@ pub fn table_fragment_count(p: &Paragraph, ci: usize) -> usize {
 /// 구역의 쪽 결과를 규칙으로 만든다. 코어가 받지 않는 구역은 None
 pub fn rule_pages(doc: &Document, sec: &Section, section_index: usize, layout: &crate::renderer::page_layout::PageLayoutInfo) -> Option<crate::renderer::pagination::PaginationResult> {
     use crate::renderer::pagination::{ColumnContent, EndnoteParaSource, EndnoteRef, PageContent, PageItem, PaginationResult};
-    let sim = simulate_full(doc, sec)?;
+    let Some(sim) = simulate_full(doc, sec) else {
+        if std::env::var("CLAUDE_RDEP").is_ok() {
+            println!("RDEP\tskip\t{}", section_index);
+        }
+        return None;
+    };
     let slot_count = sim.slots.len() as u32;
     let page_count = sim.slots.last().map_or(1, |s| s.page);
     if std::env::var("CLAUDE_RDEP").is_ok() {
@@ -1343,11 +1348,19 @@ pub fn rule_pages(doc: &Document, sec: &Section, section_index: usize, layout: &
     for pn in 1..=page_count {
         let mut column_contents = Vec::new();
         let mut footnotes = Vec::new();
+        let mut note_cols: Vec<(usize, f64, f64)> = Vec::new();
         for (si, s) in sim.slots.iter().enumerate() {
             if s.page != pn {
                 continue;
             }
             footnotes.extend(slot_notes[si].iter().cloned());
+            // 단마다 그 단 아래에 각주를 놓는다
+            if multi && !slot_notes[si].is_empty() {
+                let area = group_layout[s.group].as_ref().and_then(|l| l.column_areas.get(s.col as usize).copied());
+                if let Some(a) = area {
+                    note_cols.push((slot_notes[si].len(), a.x, a.width));
+                }
+            }
             let it = std::mem::take(&mut items[si]);
             if it.is_empty() {
                 continue;
@@ -1397,7 +1410,11 @@ pub fn rule_pages(doc: &Document, sec: &Section, section_index: usize, layout: &
             page_number: 0,
             page_number_restarted: false,
             section_index,
-            layout: layout.clone(),
+            layout: {
+                let mut l = layout.clone();
+                l.rule_note_cols = note_cols;
+                l
+            },
             column_contents,
             active_header: None,
             active_footer: None,
