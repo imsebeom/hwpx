@@ -15,6 +15,13 @@
     pub cells: Vec<RuleFragCell>,
 }
 
+/// 칸 안 배치 한 항목. y 는 내용 위 끝 기준 HWPUNIT, 개체는 바깥 상자 위
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub enum RuleCellItem {
+    Line { para: usize, line: usize, y: i32 },
+    Object { para: usize, control: usize, y: i32, rows: Option<(usize, usize)> },
+}
+
 /// 표 조각에 놓인 칸 하나
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct RuleFragCell {
@@ -22,9 +29,8 @@ pub struct RuleFragCell {
     pub cell: usize,
     pub y: i32,
     pub h: i32,
-    /// 이 조각 내용의 시작과 끝 (문단, 줄)
-    pub from: (usize, usize),
-    pub to: (usize, usize),
+    /// 이 조각에 놓을 줄과 개체
+    pub items: Vec<RuleCellItem>,
     /// 내용 바닥, 칸 안 여백 제외
     pub content: i32,
     /// 놓을 내용이 없다

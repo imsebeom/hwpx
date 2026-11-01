@@ -184,10 +184,15 @@ fn line_height(doc: &Document, p: &Paragraph, i: usize) -> Option<i32> {
 
 /// 문단을 위에서부터 쌓아 내용 바닥을 낸다. 마지막 줄 뒤 간격은 넣지 않는다. 줄 배치가 없으면 None
 pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
+    stack_items(doc, paras, &mut None)
+}
+
+/// stack 과 같이 쌓으며 줄과 떠 있는 개체의 위치를 적는다
+fn stack_items(doc: &Document, paras: &[Paragraph], items: &mut Option<Vec<RuleCellItem>>) -> Option<i32> {
     let mut y = 0i32;
     let mut bottom = 0i32;
     let mut floats: Vec<(i32, i32)> = Vec::new();
-    for p in paras {
+    for (pi, p) in paras.iter().enumerate() {
         let (prev, next) = para_spacing(doc, p);
         if lines(p).is_empty() {
             return None;
@@ -195,9 +200,15 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
         let anchor = y;
         // 빈 문단 첫 줄은 자기 개체에만 비키지 않는다
         let mut empty_anchor = false;
-        for c in &p.controls {
+        for (ci, c) in p.controls.iter().enumerate() {
             let Some(cm) = object_common(c) else { continue };
-            if cm.treat_as_char || !matches!(cm.vert_rel_to, VertRelTo::Para) || !cm.flow_with_text {
+            if cm.treat_as_char {
+                continue;
+            }
+            if !matches!(cm.vert_rel_to, VertRelTo::Para) || !cm.flow_with_text {
+                if let Some(v) = items {
+                    v.push(RuleCellItem::Object { para: pi, control: ci, y: anchor, rows: None });
+                }
                 continue;
             }
             let (a, b, h) = match c {
@@ -211,6 +222,9 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
             let mut top = (anchor + signed(cm.vertical_offset).max(0)).max(0);
             // 위아래 아닌 개체는 줄을 막지 않아도 칸을 키운다
             if !matches!(cm.text_wrap, TextWrap::TopAndBottom) {
+                if let Some(v) = items {
+                    v.push(RuleCellItem::Object { para: pi, control: ci, y: top, rows: None });
+                }
                 bottom = bottom.max(top + a + h + b);
                 continue;
             }
@@ -219,6 +233,9 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
                 if top < fb && top + a + h + b > fa {
                     top = fb;
                 }
+            }
+            if let Some(v) = items {
+                v.push(RuleCellItem::Object { para: pi, control: ci, y: top, rows: None });
             }
             floats.push((top, top + a + h + b));
             bottom = bottom.max(top + a + h + b);
@@ -234,6 +251,9 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
                         top = fb;
                     }
                 }
+            }
+            if let Some(v) = items {
+                v.push(RuleCellItem::Line { para: pi, line: i, y: top });
             }
             bottom = bottom.max(top + h);
             y = top + h + line_gap(doc, p, i);
@@ -319,7 +339,42 @@ pub fn all_table_heights(doc: &Document) -> Vec<Option<i32>> {
 /// 칸 한 줄: (줄 높이, 뒤 간격, 앞 문단 위 간격)
 type CellLine = (i32, i32, i32);
 
-pub use crate::model::paragraph::{RuleFrag, RuleFragCell};
+pub use crate::model::paragraph::{RuleCellItem, RuleFrag, RuleFragCell};
+
+/// 칸 흐름 단위가 무엇인가
+#[derive(Clone, Copy)]
+enum UnitKind {
+    Line(usize),
+    Row(usize, usize),
+    Object(usize),
+}
+
+/// para_lines 와 같은 순서의 단위 정체
+fn para_kinds(doc: &Document, p: &Paragraph) -> Option<Vec<UnitKind>> {
+    let mut out = Vec::new();
+    let mut floats = false;
+    for (ci, x) in p.controls.iter().enumerate() {
+        let Some(m) = object_common(x) else { continue };
+        if m.treat_as_char {
+            continue;
+        }
+        floats = true;
+        if let Control::Table(t) = x {
+            for r in 0..row_heights(doc, t)?.len() {
+                out.push(UnitKind::Row(ci, r));
+            }
+        } else {
+            out.push(UnitKind::Object(ci));
+        }
+    }
+    for i in 0..lines(p).len() {
+        if floats && i == 0 && !has_text(p) {
+            continue;
+        }
+        out.push(UnitKind::Line(i));
+    }
+    Some(out)
+}
 
 /// 문단 하나의 칸 흐름 단위. 위아래 개체는 앵커 앞에 놓는다. 표는 행 단위로 잘리고 그림은 통째다
 fn para_lines(doc: &Document, p: &Paragraph) -> Option<Vec<CellLine>> {
@@ -384,9 +439,44 @@ struct FlowCell {
     used: i32,
     /// 칸 내용 바닥(개체, 캡션 포함)
     whole: i32,
+    /// 문단별 단위의 정체. 줄로 못 자르는 칸은 비어 있다
+    kinds: Vec<Vec<UnitKind>>,
+    /// 줄로 못 자르는 칸의 배치
+    whole_items: Vec<RuleCellItem>,
 }
 
 impl FlowCell {
+    /// 두 위치 사이 단위의 배치. 위치는 조각 내용 위 끝 기준
+    fn items(&self, a: (usize, usize), b: (usize, usize)) -> Vec<RuleCellItem> {
+        if self.kinds.is_empty() {
+            return if a == (0, 0) && b != a { self.whole_items.clone() } else { Vec::new() };
+        }
+        let mut out: Vec<RuleCellItem> = Vec::new();
+        let mut y = 0;
+        let (mut pi, mut li) = a;
+        while (pi, li) < b && pi < self.paras.len() {
+            let ls = &self.paras[pi].0;
+            if li >= ls.len() {
+                pi += 1;
+                li = 0;
+                continue;
+            }
+            let (h, sp, pv) = ls[li];
+            y += pv;
+            match self.kinds[pi][li] {
+                UnitKind::Line(line) => out.push(RuleCellItem::Line { para: pi, line, y }),
+                UnitKind::Object(control) => out.push(RuleCellItem::Object { para: pi, control, y, rows: None }),
+                UnitKind::Row(control, r) => match out.last_mut() {
+                    Some(RuleCellItem::Object { para, control: c, rows: Some(v), .. }) if *para == pi && *c == control => v.1 = r + 1,
+                    _ => out.push(RuleCellItem::Object { para: pi, control, y, rows: Some((r, r + 1)) }),
+                },
+            }
+            y += h + sp;
+            li += 1;
+        }
+        out
+    }
+
     /// 지금까지 놓은 줄 수
     fn consumed(&self) -> usize {
         self.paras[..self.pi.min(self.paras.len())].iter().map(|p| p.0.len()).sum::<usize>() + self.li
@@ -502,7 +592,8 @@ fn load_flow_cells(doc: &Document, t: &Table, u: i32) -> Option<Vec<FlowCell>> {
     let mut out = Vec::with_capacity(t.cells.len());
     for (index, c) in t.cells.iter().enumerate() {
         let pad = cell_padding(t, c);
-        let whole = stack(doc, &c.paragraphs)?;
+        let mut plan = Some(Vec::new());
+        let whole = stack_items(doc, &c.paragraphs, &mut plan)?;
         let mut paras = Vec::with_capacity(c.paragraphs.len());
         let mut ok = true;
         for p in &c.paragraphs {
@@ -515,7 +606,12 @@ fn load_flow_cells(doc: &Document, t: &Table, u: i32) -> Option<Vec<FlowCell>> {
                 }
             }
         }
-        if !ok {
+        let mut kinds = Vec::new();
+        if ok {
+            for p in &c.paragraphs {
+                kinds.push(para_kinds(doc, p)?);
+            }
+        } else {
             // 줄로 못 자르는 칸은 내용 전체를 한 단위로 본다
             paras = vec![(vec![(whole, 0, 0)], 0)];
         }
@@ -533,6 +629,8 @@ fn load_flow_cells(doc: &Document, t: &Table, u: i32) -> Option<Vec<FlowCell>> {
             li: 0,
             used: 0,
             whole,
+            kinds,
+            whole_items: plan.unwrap_or_default(),
         });
     }
     out.sort_by_key(|c| (c.row, c.col));
@@ -835,8 +933,7 @@ fn split_table_frags(doc: &Document, t: &Table, first_room: i32, page_room: i32)
                         cell: c.index,
                         y: x.y,
                         h: x.h,
-                        from: (snap[x.cell].0, snap[x.cell].1),
-                        to: (c.pi, c.li),
+                        items: if x.idle { Vec::new() } else { c.items((snap[x.cell].0, snap[x.cell].1), (c.pi, c.li)) },
                         content: if x.idle { 0 } else { x.content - c.pad },
                         idle: x.idle,
                         continued: x.continued,
@@ -1203,13 +1300,13 @@ fn simulate_full(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>,
                 if !f.carried.is_empty() {
                     // 앞 개체가 다음 쪽으로 넘어갔으면 이 표도 그 아래부터 놓인다
                     let ch: i32 = f.carried.iter().map(|x| x.1).sum();
-                    let fr = if can_split { split_table(doc, t, bh - 1 - ch - a - b, bh - 1 - a - b) } else { None };
+                    let fr = if can_split { split_table(doc, t, bh - 1 - ch - a - b, bh - 1 - a - b + top_cap) } else { None };
                     let (extra, last) = fr.as_ref().map_or((0, h), |x| (x.len() as u32 - 1, x[x.len() - 1]));
                     f.carried.push((extra, a + last + b, Some((pi, ci, a + top_cap))));
                     own_carried = true;
                     continue;
                 }
-                let fr = if can_split { split_table(doc, t, bh - 1 - top - a - b, bh - 1 - a - b) } else { None };
+                let fr = if can_split { split_table(doc, t, bh - 1 - top - a - b, bh - 1 - a - b + top_cap) } else { None };
                 match fr {
                     None if top + a + h + b >= bh && top > 0 => {
                         if cm.flow_with_text {
@@ -1234,12 +1331,9 @@ fn simulate_full(doc: &Document, sec: &Section) -> Option<(u32, Vec<(u32, i32)>,
                     Some(x) => {
                         if x[0] > 0 {
                             f.tops.push((pi, ci, f.page, top + a + top_cap));
-                            // 칸 안에 떠 있는 개체가 있으면 엔진 칸 줄 단위와 달라 조각은 옛 경로에 맡긴다
-                            let cell_float = t.cells.iter().any(|k| k.paragraphs.iter().any(|q| q.controls.iter().any(|y| object_common(y).is_some_and(|m| !m.treat_as_char))));
-                            let fits_page = x.iter().all(|&h| h <= bh - 1 - a - b);
-                            if let (false, true, Some((_, d))) = (cell_float, fits_page, split_table_frags(doc, t, bh - 1 - top - a - b, bh - 1 - a - b)) {
-                                SPLITS.with(|v| v.borrow_mut().push((pi, ci, f.page - 1, a, b, x[x.len() - 1], d)));
-                            }
+                        }
+                        if let Some((_, d)) = split_table_frags(doc, t, bh - 1 - top - a - b, bh - 1 - a - b + top_cap) {
+                            SPLITS.with(|v| v.borrow_mut().push((pi, ci, f.page - 1, a, b, x[x.len() - 1], d)));
                         }
                         // 앞서 넘어온 개체가 있으면 그 아래에 놓는다
                         f.page += x.len() as u32 - 2;
@@ -1341,16 +1435,23 @@ pub fn row_heights(doc: &Document, t: &Table) -> Option<Vec<i32>> {
     Some((0..rows).map(|r| tops[r + 1] - tops[r] - cs).collect())
 }
 
-/// 칸마다 내용 바닥(칸 순서)
-fn cell_bottoms(doc: &Document, t: &Table) -> Option<Vec<i32>> {
-    t.cells.iter().map(|c| stack(doc, &c.paragraphs)).collect()
+/// 칸마다 (내용 바닥, 배치). 칸 순서
+fn cell_plans(doc: &Document, t: &Table) -> Option<Vec<(i32, Vec<RuleCellItem>)>> {
+    t.cells
+        .iter()
+        .map(|c| {
+            let mut v = Some(Vec::new());
+            let b = stack_items(doc, &c.paragraphs, &mut v)?;
+            Some((b, v.unwrap_or_default()))
+        })
+        .collect()
 }
 
-fn collect_rows(doc: &Document, ps: &[Paragraph], out: &mut Vec<(Option<Vec<i32>>, Option<Vec<i32>>)>) {
+fn collect_rows(doc: &Document, ps: &[Paragraph], out: &mut Vec<(Option<Vec<i32>>, Option<Vec<(i32, Vec<RuleCellItem>)>>)>) {
     for p in ps {
         for c in &p.controls {
             if let Control::Table(t) = c {
-                out.push((row_heights(doc, t), cell_bottoms(doc, t)));
+                out.push((row_heights(doc, t), cell_plans(doc, t)));
                 for cell in &t.cells {
                     collect_rows(doc, &cell.paragraphs, out);
                 }
@@ -1359,13 +1460,13 @@ fn collect_rows(doc: &Document, ps: &[Paragraph], out: &mut Vec<(Option<Vec<i32>
     }
 }
 
-fn assign_rows(ps: &mut [Paragraph], it: &mut std::vec::IntoIter<(Option<Vec<i32>>, Option<Vec<i32>>)>) {
+fn assign_rows(ps: &mut [Paragraph], it: &mut std::vec::IntoIter<(Option<Vec<i32>>, Option<Vec<(i32, Vec<RuleCellItem>)>>)>) {
     for p in ps {
         for c in &mut p.controls {
             if let Control::Table(t) = c {
-                let (rows, bottoms) = it.next().unwrap_or((None, None));
+                let (rows, plans) = it.next().unwrap_or((None, None));
                 t.rule_rows = rows;
-                t.rule_bottoms = bottoms;
+                t.rule_cells = plans;
                 for cell in &mut t.cells {
                     assign_rows(&mut cell.paragraphs, it);
                 }
@@ -1404,13 +1505,11 @@ pub fn fill_rule_split(doc: &mut Document) {
 }
 
 /// 문서 순서로 쪽 항목을 만든다. 글자처럼 취급 표는 글이 있으면 문단이 품고, 글이 없으면 표 항목이다.
-/// old_split: 규칙 조각 없이 옛 조판이 나눈 표의 조각(규칙 조각으로 옮기면 없앤다)
 fn direct_items(
     sec: &Section,
     page_count: u32,
     tops: &[RuleTop],
     line_pages: &[Vec<u32>],
-    old_split: &std::collections::HashMap<(usize, usize), Vec<crate::renderer::pagination::PageItem>>,
 ) -> Vec<Vec<crate::renderer::pagination::PageItem>> {
     use crate::renderer::pagination::PageItem;
     let mut out = vec![Vec::new(); page_count as usize];
@@ -1465,10 +1564,6 @@ fn direct_items(
                                     start_row_height_override: fr.start_h.map(px),
                                 },
                             );
-                        }
-                    } else if let Some(v) = old_split.get(&(pi, ci)) {
-                        for (k, it) in v.iter().enumerate() {
-                            put(pg + k as u32, it.clone());
                         }
                     } else {
                         put(pg, PageItem::Table { para_index: pi, control_index: ci });
@@ -1566,20 +1661,19 @@ pub fn rebucket_pages(doc: &Document, sec: &Section, result: &mut crate::rendere
         }
     }
     if std::env::var("CLAUDE_OLD_ITEMS").is_err() {
-        let mut old_split: std::collections::HashMap<(usize, usize), Vec<PageItem>> = std::collections::HashMap::new();
-        for page in &result.pages {
-            for col in &page.column_contents {
-                for item in &col.items {
+        let direct = direct_items(sec, page_count, &tops, &line_pages);
+        if dep {
+            // 옛 조각을 쓰는 표: 쪽 항목에 규칙 조각 아닌 나뉜 표가 있으면 적는다
+            for page in &direct {
+                for item in page {
                     if let PageItem::PartialTable { para_index, control_index, .. } = item {
-                        if dep && !sec.paragraphs[*para_index].rule_split.iter().any(|f| f.0 == *control_index) {
+                        if !sec.paragraphs[*para_index].rule_split.iter().any(|f| f.0 == *control_index) {
                             println!("RDEP\toldsplit\t{}\t{}", para_index, control_index);
                         }
-                        old_split.entry((*para_index, *control_index)).or_default().push(item.clone());
                     }
                 }
             }
         }
-        let direct = direct_items(sec, page_count, &tops, &line_pages, &old_split);
         for (i, items) in direct.into_iter().enumerate() {
             // 미주 구분선 같은 그 밖의 항목은 옛 조판 것을 둔다
             let rest: Vec<PageItem> = buckets[i]
