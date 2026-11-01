@@ -847,6 +847,15 @@ const RUST_PATCHES = [
     ['rule-form-shape-layout', 'src/renderer/layout/shape_layout.rs'],
     ['rule-form-svg', 'src/renderer/svg.rs'],
     ['rule-form-web-canvas', 'src/renderer/web_canvas.rs'],
+    ['rule-col-typeset', 'src/renderer/typeset.rs'],
+    ['rule-col-pagination', 'src/renderer/pagination.rs'],
+    ['rule-col-engine', 'src/renderer/pagination/engine.rs'],
+    ['rule-col-layout', 'src/renderer/layout.rs'],
+    ['rule-col-page-number', 'src/renderer/page_number.rs'],
+    ['rule-col-page-layout', 'src/renderer/page_layout.rs'],
+    ['rule-col-parser', 'src/parser/hwpx/section.rs'],
+    ['rule-col-rendering', 'src/document_core/queries/rendering.rs'],
+    ['rule-col-document', 'src/document_core/commands/document.rs'],
   ].flatMap(([id, file]) => {
     const blocks = fs.readFileSync(path.join(HERE, 'patches', `${id}.rs`), 'utf8').replace(/\r\n/g, '\n')
       .replace(/^\/\/ ==== find ====\n/, '').split('\n// ==== next ====\n').map((b) => b.split('\n// ==== replace ====\n'));
