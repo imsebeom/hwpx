@@ -314,6 +314,44 @@ pub(crate) fn input(para: &Paragraph, ps: &ResolvedParaStyle, styles: &ResolvedS
     }
 }
 
+/// 글자 낱개만(컨트롤과 문단 끝 제외)
+pub(crate) fn char_items(it: &[Item]) -> Vec<&Item> {
+    let end = it.len().saturating_sub(1);
+    it[..end].iter().filter(|x| !x.object && !x.zero).collect()
+}
+
+/// 줄 글자의 (폭, 자간, 빈칸, 탭). 왼쪽 탭은 바로, 나머지 탭은 뒤 내용으로 폭을 정한다
+pub(crate) fn line_widths(line: &[&Item], a: &Input, off: i64) -> Vec<(i64, i64, bool, bool)> {
+    let mut out: Vec<(i64, i64, bool, bool)> = Vec::with_capacity(line.len());
+    let mut acc = 0i64;
+    let mut pending: Option<(usize, (i64, u8), i64, i64)> = None;
+    for x in line {
+        if x.ch == '\t' {
+            if let Some((k, stop, x0, a0)) = pending.take() {
+                let gap = pending_gap(stop, x0, acc - a0, a);
+                out[k].0 = gap;
+                acc += gap;
+            }
+            let stop = tab_stop(off + acc, a);
+            if stop.1 == 0 {
+                let w = (stop.0 - a.strip_start - off - acc).max(0);
+                out.push((w, 0, false, true));
+                acc += w;
+            } else {
+                pending = Some((out.len(), stop, off + acc, acc));
+                out.push((0, 0, false, true));
+            }
+            continue;
+        }
+        out.push((x.width, x.spacing, matches!(x.ch, ' ' | '\u{3000}'), false));
+        acc += x.width + x.spacing;
+    }
+    if let Some((k, stop, x0, a0)) = pending {
+        out[k].0 = pending_gap(stop, x0, acc - a0, a);
+    }
+    out
+}
+
 /// 줄의 왼쪽에서 빠지는 폭(그리기용)
 pub(crate) fn line_offset_for(para: &Paragraph, ps: &ResolvedParaStyle, styles: &ResolvedStyleSet, width: i64, line: usize) -> i64 {
     line_offset(&input(para, ps, styles, width, 0), line)

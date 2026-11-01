@@ -15,3 +15,7 @@
         }
         let mut y = y_start;
         let end = end_line.min(composed.lines.len());
+// ==== next ====
+fn numbering_marker_text_style(
+// ==== replace ====
+pub(super) fn numbering_marker_text_style(
