@@ -9,18 +9,19 @@ use super::{LayoutEngine, LayoutRect, PageLayoutContext};
 use crate::model::paragraph::Paragraph;
 use crate::renderer::layout::CellContext;
 
-/// 줄 안 낱개의 왼쪽 위치(줄 시작 기준 HWPUNIT). 개수 + 1 개
-fn line_positions(widths: &[(i64, i64, bool)], avail: i64, align: Alignment, stretch: bool) -> (i64, Vec<i64>) {
+/// 줄 안 글자의 왼쪽 위치(줄 시작 기준 HWPUNIT). 개수 + 1 개. 분배는 마지막 탭 뒤만 받는다
+fn line_positions(widths: &[(i64, i64, bool, bool)], avail: i64, align: Alignment, stretch: bool) -> (i64, Vec<i64>) {
     let content = widths.iter().rposition(|w| !w.2).map_or(0, |i| i + 1);
+    let tail = widths[..content].iter().rposition(|w| w.3).map_or(0, |i| i + 1);
     let natural: i64 = widths[..content].iter().map(|w| w.0 + w.1).sum();
-    let spaces = widths[..content].iter().skip(1).filter(|w| w.2).count() as i64;
-    let gaps = content.saturating_sub(1) as i64;
+    let spaces = widths[tail..content].iter().skip(1).filter(|w| w.2).count() as i64;
+    let gaps = (content - tail).saturating_sub(1) as i64;
     let (mut per_space, mut per_gap, mut lead) = (0i64, 0i64, 0i64);
     if natural > avail {
         // 압축: 빈칸당 한도 = (가장 좁은 빈칸 + 4) / 5, 넘치는 몫은 글자 사이로
         let need = natural - avail;
         if spaces > 0 {
-            let narrow = widths[..content].iter().skip(1).filter(|w| w.2).map(|w| w.0 + w.1).min().unwrap_or(0);
+            let narrow = widths[tail..content].iter().skip(1).filter(|w| w.2).map(|w| w.0 + w.1).min().unwrap_or(0);
             let limit = (narrow + 4) / 5;
             let each = need / spaces;
             per_space = -each.min(limit);
@@ -42,11 +43,7 @@ fn line_positions(widths: &[(i64, i64, bool)], avail: i64, align: Alignment, str
                     per_gap = extra / gaps;
                 }
             }
-            Alignment::Distribute | Alignment::Split if stretch || content > 0 => {
-                if gaps > 0 {
-                    per_gap = extra / gaps;
-                }
-            }
+            Alignment::Distribute | Alignment::Split if gaps > 0 => per_gap = extra / gaps,
             _ => {}
         }
     }
@@ -55,10 +52,10 @@ fn line_positions(widths: &[(i64, i64, bool)], avail: i64, align: Alignment, str
     out.push(x);
     for (i, w) in widths.iter().enumerate() {
         x += w.0 + w.1;
-        if i + 1 < content {
+        if i >= tail && i + 1 < content {
             x += per_gap;
         }
-        if i > 0 && i < content && w.2 {
+        if i > tail && i < content && w.2 {
             x += per_space;
         }
         out.push(x.max(*out.last().unwrap_or(&0)));
@@ -96,20 +93,29 @@ impl LayoutEngine {
                 || b.image_fill.is_some()
                 || b.borders.iter().any(|l| l.line_type != crate::model::style::BorderLineType::None)
         });
-        let simple = para.controls.is_empty()
-            && comp.numbering_text.is_none()
+        use crate::model::control::Control;
+        let plain_controls = para.controls.iter().all(|c| {
+            !matches!(c, Control::Footnote(_) | Control::Endnote(_) | Control::AutoNumber(_) | Control::Ruby(_) | Control::CharOverlap(_) | Control::PageNumCtrl(_))
+        });
+        // 채움 있는 탭은 다음 조각
+        let leader = para.text.contains('\t') && ps.tab_stops.iter().any(|t| t.fill_type != 0);
+        let simple = plain_controls
+            && !leader
             && !border
             && comp.lines.len() == para.line_segs.len().max(para.rule_lines.len())
             && !comp.lines.is_empty()
             && !self.show_control_codes.get()
-            && !para.text.contains('\t')
             && comp.lines.iter().all(|l| l.runs.iter().all(|r| r.char_overlap.is_none() && r.footnote_marker.is_none()));
         if !simple {
             return None;
         }
         let items = rule_break::items(para, styles);
+        if items.iter().any(|x| x.object) {
+            return None;
+        }
+        let chars = rule_break::char_items(&items);
         let total_chars = para.text.chars().count();
-        if items.len() != total_chars + 1 {
+        if chars.len() != total_chars {
             return None;
         }
         let end_line = end_line.min(comp.lines.len());
@@ -123,26 +129,31 @@ impl LayoutEngine {
             if cs + n > total_chars {
                 return None;
             }
-            let widths: Vec<(i64, i64, bool)> = items[cs..cs + n]
-                .iter()
-                .map(|x| (x.width, x.spacing, matches!(x.ch, ' ' | '\u{3000}')))
-                .collect();
-            let off = rule_break::line_offset_for(para, ps, styles, l.segment_width as i64, li);
-            let avail = l.segment_width as i64 - off;
+            let seg = para.line_segs.get(li).or_else(|| para.rule_lines.get(li));
+            let seg_w = seg.map_or(l.segment_width, |g| g.segment_width) as i64;
+            let seg_s = seg.map_or(l.column_start, |g| g.column_start) as i64;
+            let off = rule_break::line_offset_for(para, ps, styles, seg_w, li);
+            let a = rule_break::input(para, ps, styles, seg_w, seg_s);
+            let widths = rule_break::line_widths(&chars[cs..cs + n], &a, off);
+            let avail = seg_w - off;
             let stretch = li != last_line && !l.has_line_break;
             let (lead, pos) = line_positions(&widths, avail, ps.alignment, stretch);
-            plan.push((li, off + lead, pos));
+            let head_x = if li == 0 { off - a.head + lead } else { 0 };
+            plan.push((li, off + lead, pos, head_x));
         }
         let px = |hu: i64| hwpunit_to_px(hu as i32, self.dpi);
+        // 줄의 띠 시작과 폭은 문단의 줄 기록이 정본이다
+        let seg_of = |li: usize| para.line_segs.get(li).or_else(|| para.rule_lines.get(li));
         let mut y = y_start;
         if start_line == 0 {
             y += ps.spacing_before;
         }
-        for (li, lead, pos) in plan {
+        for (li, lead, pos, head_x) in plan {
             let l = &comp.lines[li];
             let h = hwpunit_to_px(l.line_height, self.dpi);
             let base = hwpunit_to_px(l.baseline_distance, self.dpi);
-            let x0 = col_area.x + hwpunit_to_px(l.column_start, self.dpi) + px(lead);
+            let strip = seg_of(li).map_or(l.column_start, |g| g.column_start);
+            let x0 = col_area.x + hwpunit_to_px(strip, self.dpi) + px(lead);
             let vpos = para.line_segs.get(li).map_or(0, |s| s.vertical_pos);
             let width = hwpunit_to_px(l.segment_width, self.dpi);
             let mut line = RenderNode::new(
@@ -150,6 +161,37 @@ impl LayoutEngine {
                 RenderNodeType::TextLine(TextLineNode::with_para_vpos(h, base, section_index, para_index, li as u32, vpos)),
                 BoundingBox::new(x0, y, width, h),
             );
+            if li == 0 {
+                if let Some(num) = &comp.numbering_text {
+                    let style = super::paragraph_layout::numbering_marker_text_style(styles, Some(para), l.runs.first());
+                    let hx = col_area.x + hwpunit_to_px(strip, self.dpi) + px(head_x);
+                    let node = RenderNode::new(
+                        tree.next_id(),
+                        RenderNodeType::TextRun(TextRunNode {
+                            text: num.clone(),
+                            style,
+                            char_shape_id: None,
+                            para_shape_id: Some(comp.para_style_id),
+                            section_index: Some(section_index),
+                            para_index: Some(para_index),
+                            char_start: None,
+                            cell_context: cell_ctx.cloned(),
+                            is_para_end: false,
+                            is_line_break_end: false,
+                            rotation: 0.0,
+                            is_vertical: false,
+                            char_overlap: None,
+                            border_fill_id: 0,
+                            baseline: base,
+                            field_marker: FieldMarkerType::None,
+                            layout_positions: None,
+                            display_text: None,
+                        }),
+                        BoundingBox::new(hx, y, x0 - hx, h),
+                    );
+                    line.children.push(node);
+                }
+            }
             let mut k = 0usize;
             let run_count = l.runs.len();
             for (ri, r) in l.runs.iter().enumerate() {

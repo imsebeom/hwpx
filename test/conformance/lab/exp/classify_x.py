@@ -5,6 +5,7 @@ python exp/classify_x.py <exe> [문서 수 제한]
 
 import atexit
 import concurrent.futures as cf
+import json
 import os
 import re
 import shutil
@@ -22,6 +23,7 @@ HERE = Path(__file__).resolve().parent.parent
 OUT = HERE.parent / "out"
 EXE = sys.argv[1]
 LIMIT = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+JSON_OUT = sys.argv[3] if len(sys.argv) > 3 else ""
 
 
 def rows(chars):
@@ -101,5 +103,7 @@ with cf.ThreadPoolExecutor(8) as ex:
             tot["끝 1pt 넘음"] += r["end"]
             per.append((r["start"] + r["end"], name, r["ex"]))
 print(dict(tot))
+if JSON_OUT:
+    Path(JSON_OUT).write_text(json.dumps({p[1]: (p[0], p[2]) for p in per}, ensure_ascii=False), encoding="utf-8")
 for p in sorted(per, reverse=True)[:14]:
     print(p)
