@@ -50,6 +50,7 @@ def lines_of(svg):
                         round(cur[0][0] * 75),
                         round(cur[0][1] * 75),
                         "".join(k[2] for k in cur)[:6],
+                        round(cur[-1][0] * 75),
                     )
                 )
                 cur = [c]
@@ -60,6 +61,7 @@ def lines_of(svg):
                 round(cur[0][0] * 75),
                 round(cur[0][1] * 75),
                 "".join(k[2] for k in cur)[:6],
+                round(cur[-1][0] * 75),
             )
         )
     return out
@@ -100,7 +102,7 @@ for name in sorted(han):
         first = ""
         # 한/글 조각마다: 같은 기준선에 그 왼쪽에서 시작한 엔진 줄이 있어야 한다
         for w in want:
-            if not any(abs(c[1] - w[1]) <= 300 and c[0] <= w[0] + 300 for c in mine):
+            if not any(abs(c[1] - w[1]) <= 300 and c[0] <= w[0] + 300 and w[0] <= c[3] + 1500 for c in mine):
                 bad += 1
                 if not first:
                     near = min(mine, key=lambda c: abs(c[0] - w[0]) + abs(c[1] - w[1]), default=None)

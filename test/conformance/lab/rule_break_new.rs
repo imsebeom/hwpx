@@ -11,6 +11,8 @@ pub(crate) struct Item {
     pub ch: char,
     pub pos: u32,
     pub object: bool,
+    /// 개체 컨트롤 번호
+    pub ctrl: usize,
     pub zero: bool,
     pub width: i64,
     pub spacing: i64,
@@ -77,17 +79,18 @@ pub(crate) fn items(para: &Paragraph, styles: &ResolvedStyleSet) -> Vec<Item> {
         let mut at = Vec::new();
         for (k, c) in para.controls.iter().enumerate() {
             if ctrl_at.get(k) == Some(&i) || (i == chars.len() && ctrl_at.get(k).is_some_and(|&q| q > i)) {
-                at.push(c);
+                at.push((k, c));
             }
         }
         if let Some(p) = char_pos {
             pos = p.saturating_sub(at.len() as u32 * 8);
         }
-        for c in at {
+        for (k, c) in at {
             let size = inline_control_size_hwp(c);
             out.push(Item {
                 ch: '\u{B}',
                 pos,
+                ctrl: k,
                 object: size.is_some(),
                 zero: size.is_none(),
                 width: size.map_or(0, |s| s.0 as i64),
@@ -105,10 +108,10 @@ pub(crate) fn items(para: &Paragraph, styles: &ResolvedStyleSet) -> Vec<Item> {
             lang = detect_lang_category(ch);
         }
         let (width, spacing) = char_width(ch, sid, lang, styles);
-        out.push(Item { ch, pos: start, object: false, zero: false, width, spacing });
+        out.push(Item { ch, pos: start, ctrl: usize::MAX, object: false, zero: false, width, spacing });
         pos = start + ch.len_utf16() as u32;
     }
-    out.push(Item { ch: '\r', pos, object: false, zero: false, width: 0, spacing: 0 });
+    out.push(Item { ch: '\r', pos, ctrl: usize::MAX, object: false, zero: false, width: 0, spacing: 0 });
     out
 }
 
