@@ -18,7 +18,7 @@ OLD = [
     "layout/shape_layout.rs",
     "height_measurer.rs",
 ]
-NEW = ["rule_flow.rs", "composer/rule_break.rs", "layout/rule_text.rs", "rule_place.rs", "rule_tree.rs"]
+NEW = ["rule_flow.rs", "composer/rule_break.rs", "layout/rule_text.rs", "layout/rule_table.rs", "rule_place.rs", "rule_tree.rs"]
 
 
 def count(names):

@@ -243,10 +243,15 @@ pub fn stack(doc: &Document, paras: &[Paragraph]) -> Option<i32> {
     Some(bottom)
 }
 
-fn cell_padding(t: &Table, c: &Cell) -> i32 {
-    // 칸 여백 표지가 켜지면 칸 값, 꺼지면 표 값을 통째로 고른다
+/// 칸 안 여백 (왼, 오, 위, 아래). 칸 여백 표지가 켜지면 칸 값, 꺼지면 표 값을 통째로 고른다
+pub fn cell_margins(t: &Table, c: &Cell) -> (i32, i32, i32, i32) {
     let m = if c.apply_inner_margin { &c.padding } else { &t.padding };
-    m.top as i32 + m.bottom as i32
+    (m.left as i32, m.right as i32, m.top as i32, m.bottom as i32)
+}
+
+fn cell_padding(t: &Table, c: &Cell) -> i32 {
+    let m = cell_margins(t, c);
+    m.2 + m.3
 }
 
 /// 행 수가 있고 모든 칸이 그 안에서 시작하는 표만 규칙으로 잰다
@@ -314,7 +319,7 @@ pub fn all_table_heights(doc: &Document) -> Vec<Option<i32>> {
 /// 칸 한 줄: (줄 높이, 뒤 간격, 앞 문단 위 간격)
 type CellLine = (i32, i32, i32);
 
-pub use crate::model::paragraph::RuleFrag;
+pub use crate::model::paragraph::{RuleFrag, RuleFragCell};
 
 /// 문단 하나의 칸 흐름 단위. 위아래 개체는 앵커 앞에 놓는다. 표는 행 단위로 잘리고 그림은 통째다
 fn para_lines(doc: &Document, p: &Paragraph) -> Option<Vec<CellLine>> {
@@ -361,6 +366,8 @@ fn para_lines(doc: &Document, p: &Paragraph) -> Option<Vec<CellLine>> {
 
 /// 나누기 중인 칸
 struct FlowCell {
+    /// 표의 칸 순서
+    index: usize,
     row: usize,
     col: u16,
     rs: usize,
@@ -493,7 +500,7 @@ struct Placed {
 
 fn load_flow_cells(doc: &Document, t: &Table, u: i32) -> Option<Vec<FlowCell>> {
     let mut out = Vec::with_capacity(t.cells.len());
-    for c in &t.cells {
+    for (index, c) in t.cells.iter().enumerate() {
         let pad = cell_padding(t, c);
         let whole = stack(doc, &c.paragraphs)?;
         let mut paras = Vec::with_capacity(c.paragraphs.len());
@@ -513,6 +520,7 @@ fn load_flow_cells(doc: &Document, t: &Table, u: i32) -> Option<Vec<FlowCell>> {
             paras = vec![(vec![(whole, 0, 0)], 0)];
         }
         out.push(FlowCell {
+            index,
             row: c.row as usize,
             col: c.col,
             rs: c.row_span.max(1) as usize,
@@ -603,6 +611,7 @@ fn split_table_frags(doc: &Document, t: &Table, first_room: i32, page_room: i32)
         let mut y = cs + if head_h > 0 { cs + head_h } else { 0 };
         let mut placed: Vec<Placed> = Vec::new();
         let mut row_of: Vec<(usize, usize)> = Vec::new(); // (행, 그 행 첫 Placed 번호)
+        let mut row_ys: Vec<i32> = Vec::new();
         let mut stop_at: Option<usize> = None;
         let mut r = start_row;
         let mut first_entry = true;
@@ -630,6 +639,7 @@ fn split_table_frags(doc: &Document, t: &Table, first_room: i32, page_room: i32)
                 break;
             }
             row_of.push((r, at));
+            row_ys.push(y);
             let limit = if head_lim > 0 && r < head_lim { None } else { Some((room - u - cs - y).max(0)) };
             let is_last = r + 1 >= rows;
             let tbl_limit = if whole_rows && limit.is_some() && block_start[r.min(rows - 1)] <= start_row && forced { None } else { limit };
@@ -814,6 +824,26 @@ fn split_table_frags(doc: &Document, t: &Table, first_room: i32, page_room: i32)
             // 이어지는 첫 행의 높이는 그 행의 한 행 칸이 정한다
             start_h: placed.iter().filter(|x| x.continued && cells[x.cell].rs == 1).map(|x| x.h).max(),
             end_h: if last_cut { Some(bottom - ly - cs) } else { None },
+            height: frag_h,
+            rows: row_of.iter().map(|x| x.0).zip(row_ys.iter().copied()).collect(),
+            head_rows: if head_h > 0 { head_n } else { 0 },
+            cells: placed
+                .iter()
+                .map(|x| {
+                    let c = &cells[x.cell];
+                    RuleFragCell {
+                        cell: c.index,
+                        y: x.y,
+                        h: x.h,
+                        from: (snap[x.cell].0, snap[x.cell].1),
+                        to: (c.pi, c.li),
+                        content: if x.idle { 0 } else { x.content - c.pad },
+                        idle: x.idle,
+                        continued: x.continued,
+                        next: x.next,
+                    }
+                })
+                .collect(),
         });
 
         for x in &placed {
@@ -1311,11 +1341,16 @@ pub fn row_heights(doc: &Document, t: &Table) -> Option<Vec<i32>> {
     Some((0..rows).map(|r| tops[r + 1] - tops[r] - cs).collect())
 }
 
-fn collect_rows(doc: &Document, ps: &[Paragraph], out: &mut Vec<Option<Vec<i32>>>) {
+/// 칸마다 내용 바닥(칸 순서)
+fn cell_bottoms(doc: &Document, t: &Table) -> Option<Vec<i32>> {
+    t.cells.iter().map(|c| stack(doc, &c.paragraphs)).collect()
+}
+
+fn collect_rows(doc: &Document, ps: &[Paragraph], out: &mut Vec<(Option<Vec<i32>>, Option<Vec<i32>>)>) {
     for p in ps {
         for c in &p.controls {
             if let Control::Table(t) = c {
-                out.push(row_heights(doc, t));
+                out.push((row_heights(doc, t), cell_bottoms(doc, t)));
                 for cell in &t.cells {
                     collect_rows(doc, &cell.paragraphs, out);
                 }
@@ -1324,11 +1359,13 @@ fn collect_rows(doc: &Document, ps: &[Paragraph], out: &mut Vec<Option<Vec<i32>>
     }
 }
 
-fn assign_rows(ps: &mut [Paragraph], it: &mut std::vec::IntoIter<Option<Vec<i32>>>) {
+fn assign_rows(ps: &mut [Paragraph], it: &mut std::vec::IntoIter<(Option<Vec<i32>>, Option<Vec<i32>>)>) {
     for p in ps {
         for c in &mut p.controls {
             if let Control::Table(t) = c {
-                t.rule_rows = it.next().flatten();
+                let (rows, bottoms) = it.next().unwrap_or((None, None));
+                t.rule_rows = rows;
+                t.rule_bottoms = bottoms;
                 for cell in &mut t.cells {
                     assign_rows(&mut cell.paragraphs, it);
                 }
