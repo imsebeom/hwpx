@@ -39,6 +39,7 @@ def parse(xmls):
     """정답본 섹션 XML 들에서 본문 문단과 칸 문단의 줄 시작(score.mjs parseOracle 과 같은 순서)."""
     body, cells = [], []
     vpos = {}
+    alive = []
     for xml in xmls:
         stack = []
         for m in TOK.finditer(xml):
@@ -56,6 +57,7 @@ def parse(xmls):
             if name == "p":
                 sl = next((e for e in reversed(stack) if e[0] == "subList"), None)
                 rec = []
+                alive.append(rec)  # id(rec) 를 키로 쓰므로 버려진 문단의 id 가 재사용되지 않게 붙들어 둔다
                 if sl is None:
                     body.append(rec)
                 elif sl[1] >= 0:
@@ -107,7 +109,7 @@ def one(path, tmp):
         for info in z.infolist():
             data = z.read(info.filename)
             if info.filename in names:
-                data = SEG.sub("", data.decode("utf-8")).encode("utf-8")
+                data = data if os.environ.get("NATIVE_KEEP_LINES") else SEG.sub("", data.decode("utf-8")).encode("utf-8")
             w.writestr(
                 info,
                 data,
