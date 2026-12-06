@@ -131,3 +131,8 @@
   - skill_pending: 스튜디오 public/fonts 심볼릭 링크가 18바이트 글 파일로 배치(웹 글꼴 404, 판 158 도 같음), editor rhwp_layout.mjs 「높이 0 으로 열어 재기」가 새 엔진과 안 맞음.
   - 정리 대기(삭제는 사용자 승인): `C:/dev/clean/oracle_pc/rt/.claude/launch.json`(브라우저 시험이 만듦, 지표 영향 없음), 진단 작업 트리 wt_rbdiag, wt_pb1, wt_d13cdiag, wt_d13gen, wt_fndiag, wt_del1.
   - 🔴 함정: 한/글 작업을 itlock 안에서 사용자 hwp.exe 를 기다리게 걸면 잠금을 쥔 채 다른 담당을 막는다(12-03 3시간). 순서는 잠금 밖 대기 → itlock → hwpguard. 스크립트를 이름 치환(sed)으로 만들면 경로 줄도 바뀐다(wt_tb30 → wt_tb40). 빌드 뒤 판정을 잇는 대기 프로세스가 소리 없이 죽을 수 있다(fnjwait2), 끝 표지만 믿지 말고 프로세스를 본다.
+- **12-07 07:15 멈춤(사용자 「지금 작업까지만 하고 멈추라. 토큰은 다른 곳에도 써야하니」)**: master 10aa931(nf13-en32 미주 번호 자리, 통합 8414/182 새 실패 0). 담당 셋 모두 멈춤, 돌고 있는 빌드와 hwp 없음. 상태는 각 progress*.md 끝 「12-07 멈춤」 절.
+  - 조판(rule-engine-25, progress.md): hwpspec 179 대 한/글 178. 사본 S0~S8 로 나뉘는 표는 한/글이 엔진 쪽 끝 한계보다 470 ≤ δ < 520 HU 더 받음(위, 아래 여백, 캡션, 앵커 줄 간격과 무관), 나뉘지 않는 표는 δu < 50. 후보 475(캡션 글 높이 950 의 절반), 483. 다음: 캡션 글 크기 바꾼 사본(예측 먼저) → 그 양을 rule_flow 첫 조각 한계에 규칙으로 → 판정 묶음. 미커밋 wt_srb, wt_hsd
+  - 자동 번호(newdoc-fix-13, progress_nv.md): 규칙 H2(그림, 표, 수식 numberingType 개체를 문서 순서로 셈, 캡션은 주인 개체 번호, 본문 autoNum 은 현재 값) annum2 5/5. HWP3 은 한/글 변환본대로 그림 PICTURE, 표 TABLE 채움. wt_annum(nf13-annum) 미커밋 3 파일 +40 −6, 예측 pred_anj_add d18cd71a. 재개: `bash /c/dev/clean/nv/c13/anjrun.sh`, 끝 표지 anj.txt ANJDONE
+  - 수식(defect-diag-13, progress_diag.md): 가로는 바깥 여백을 줄 폭과 원점 모두에(24/24). eqtac(c9db853)의 세로 고침은 틀림(원래 엔진이 한/글과 같음), 앞선 「세로 H2b 맞음」은 한/글 상자 추정 착시. issue_1308 기대값 변경 근거 없음. 다음: eqtac 을 가로만 남긴 판으로 예측 먼저 → 10aa931 위 별도 트리 재판정
+  - 🔴 담당은 측정 끝을 못 듣고 멈춘다(12-05 18:02 ~ 12-07 07:05 정지). 끝 표지를 팀장이 직접 지켜 깨운다
