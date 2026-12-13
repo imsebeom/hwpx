@@ -100,6 +100,17 @@ def fix_hwpx_namespaces(hwpx_path):
                     # header.xml의 itemCnt 보정 (charPr/borderFill 추가 시 필수)
                     if item.filename == "Contents/header.xml":
                         text = _fix_item_counts(text)
+                        # 구역 수를 실제 section 파일 수에 맞춘다. 구역을 지우거나 떼어 낸 문서에서
+                        # secCnt 가 옛 값으로 남으면 한/글이 열지 못한다(2026-12-13, validate.py 가 같은 것을 잡는다)
+                        n_sec = sum(
+                            1
+                            for n in zin.namelist()
+                            if re.match(r"Contents/section\d+\.xml$", n)
+                        )
+                        if n_sec:
+                            text = re.sub(
+                                r'secCnt="\d+"', f'secCnt="{n_sec}"', text, count=1
+                            )
                     elif pixel_sizes and re.match(
                         r"Contents/section\d+\.xml$", item.filename
                     ):

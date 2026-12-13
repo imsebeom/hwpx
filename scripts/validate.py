@@ -112,10 +112,28 @@ def validate(hwpx_path: str) -> list[str]:
         try:
             sys.path.insert(0, str(Path(__file__).resolve().parent))
             from verify_hwpx import check_table_grid
+
             grid = check_table_grid(hwpx_path)
             errors.extend(grid.get("errors", []))
         except Exception as e:  # 검사 자체가 죽어도 유효성 결과는 낸다
             errors.append(f"표 격자 검사 실패: {e}")
+
+    # 구역 수 — header.xml 의 secCnt 가 실제 section 파일 수와 다르면 한/글이 문서를 열지 못한다.
+    # 2026-12-13 실측: 두 구역 문서에서 한 구역만 떼어 낸 hwpx 가 이 검사 전까지 VALID 였고
+    # 한/글은 「손상된 파일」로 열지 못했다. secCnt 만 1 로 고치니 열렸다.
+    if not errors:
+        import re
+
+        with ZipFile(hwpx_path, "r") as z2:
+            secs = [
+                n for n in z2.namelist() if re.match(r"Contents/section\d+\.xml$", n)
+            ]
+            m = re.search(rb'secCnt="(\d+)"', z2.read("Contents/header.xml"))
+        if m and int(m.group(1)) != len(secs):
+            errors.append(
+                f"header.xml secCnt={int(m.group(1))} 인데 구역 파일은 {len(secs)}개다. "
+                "한/글이 문서를 열지 못한다 — fix_namespaces.py 가 실제 구역 수로 맞춘다"
+            )
 
     return errors
 
