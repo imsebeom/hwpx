@@ -136,3 +136,9 @@
   - 자동 번호(newdoc-fix-13, progress_nv.md): 규칙 H2(그림, 표, 수식 numberingType 개체를 문서 순서로 셈, 캡션은 주인 개체 번호, 본문 autoNum 은 현재 값) annum2 5/5. HWP3 은 한/글 변환본대로 그림 PICTURE, 표 TABLE 채움. wt_annum(nf13-annum) 미커밋 3 파일 +40 −6, 예측 pred_anj_add d18cd71a. 재개: `bash /c/dev/clean/nv/c13/anjrun.sh`, 끝 표지 anj.txt ANJDONE
   - 수식(defect-diag-13, progress_diag.md): 가로는 바깥 여백을 줄 폭과 원점 모두에(24/24). eqtac(c9db853)의 세로 고침은 틀림(원래 엔진이 한/글과 같음), 앞선 「세로 H2b 맞음」은 한/글 상자 추정 착시. issue_1308 기대값 변경 근거 없음. 다음: eqtac 을 가로만 남긴 판으로 예측 먼저 → 10aa931 위 별도 트리 재판정
   - 🔴 담당은 측정 끝을 못 듣고 멈춘다(12-05 18:02 ~ 12-07 07:05 정지). 끝 표지를 팀장이 직접 지켜 깨운다
+- **12-13 11시 멈춤(사용자 「토큰이 부족하네 일단 또 한동안 멈춰라」, 담당 셋 주간 한도 도달)**: master 10aa931 → 7cb9c6d(근거와 판정 수치는 `C:/dev/clean/branches.md` 끝 항목들). 담당 셋(rule-engine-27, newdoc-fix-15, defect-diag-15) 멈춤, 돌던 빌드(tqfix b24)는 팀장이 끔, 한/글 없음. 상태는 각 progress*.md 끝.
+  - 올라간 것: 표 세로 자리 코어화(칸 안 표, 바탕쪽, 머리말 쪽 기준, 캡션, 음수 오프셋), 머리말, 꼬리말 코어 쌓기(칸 안, 폭별, 옛 흐름 누적 삭제, 모형 M 개체 자리, 한 문단 개체 모두 그리기, 대체 갈래 삭제), 수식(전진표 이 PC 한/글 PDF 측정, 분수, 연산자, 첨자 0.68, 근호 0.5, 글꼴별 표, 괄호, 이웃 간격, 그리스, 함수 이름, 큰 연산자), 양식(글자 모양 0 번, 누름 단추 캡션, 장평), 부호 있는 오프셋 글 0 으로 읽기
+  - 🔴 함정: hwpx 사본에 음수 오프셋을 「-1500」 처럼 쓰면 한/글은 0 으로 읽는다(& 0xFFFFFFFF 로 쓸 것). Git LFS 때문에 upstream 로컬 clone 이 끊김(GIT_LFS_SKIP_SMUDGE=1). master 가 자주 움직이면 팀장이 wt_lead 에서 cherry-pick 해 올린다
+  - 완료 기준 ④ a, b: master 04dfe13 에서 --clean --build 통과, 편집 13/13, 타이핑 키 중앙 59ms(판 158 192ms). c) 브라우저 br.py 미실행. 최종 master 로 다시 돌릴 것. 실패 사본 폴더 ed_04dfe13, ed_04dfe13_lp(각 1~2GB) 삭제는 사용자 승인 대기
+  - 미반영: 조판 TQ(쪽 끝 앵커 위아래 표 음수 오프셋 통째 다음 쪽, wt_cap26m rule_flow.rs 미커밋 +17, 사본 tt0 근거), 수식 d15ml(wt_d15ml, 줄 바꿈 #, 행렬, 대문자 첨자. SMALLMATRIX, VMATRIX 파서 결함과 LADDER 사본 확인 전에는 골든 승인 안 함)
+  - 다음: 위 둘 판정 → 새 문서 ③(글자처럼 도형 영역)과 남은 목록 → 수식 CASES, EQALIGN, PILE 행 간격, lim → 완료 기준 ③ newval2(스크립트 sx/meas_nv2.sh 준비됨, 봉인 유지) → ④ 최종 → ⑤ 사용자 확인
