@@ -121,4 +121,9 @@
   - newval2 남은 차이는 고칠 수 없는 것(하이픈 사전), 기능(메모 표시), 미해명(v015 35쪽, 결합 부호 줄), 압축 줄 몫뿐(branches.md 끝)
   - 최종 master 7246c81 로 cb.sh(편집 13/13, 타이핑 51ms), br.py(다섯 문서) 다시 통과. 다음: ⑤ 사용자 확인 뒤 스킬 main 반영
   - 기각, 미정: 덩어리 하이픈 확장(사본 uh 151 → 149, 사전 차이. 옛 TeX hyphen.tex 도 한/글 사전과 안 맞음), 결합 부호 뒤 빈칸(사본 cm2, 아랍 숫자 앞에서만 안 늘어남)
-  - 다음: nva38 판정 결과 → 커밋 → 기준 ④ 최종 master 로 cb.sh, br.py → ⑤ 사용자 확인 뒤 스킬 main(남은 차이 목록은 branches.md 끝)
+- **12-20 ⑤ 스킬 main 반영 완료(사용자 승인 「반영」, 「큰 차분 하나」, 「함께 반영」, 로컬 커밋만)**: 스킬 1433a66, 93a648e, c448529. 근거는 `C:/dev/clean/branches.md` 끝 「12-20 ⑤」.
+  - 스킬 엔진은 이제 `editor/engine/engine.patch`(v0.8.6 대비 tree 7246c81 차분) 하나를 setup 이 git apply 해 빌드한다. 옛 엔진 패치 .rs 418, 규칙 코어 4, revert_patch.py 삭제. 엔진을 고치면 tree 에서 차분을 다시 만들어 바꾸고 `setup.mjs --clean --build`
+  - 폭 표 도구는 fm7l, 한/글 실측 자료는 저장소 밖 `~/.claude/cache/hwpx-editor/metrics`(다른 PC 에는 없다. 없으면 공개 hft-metrics.json 만 읽음)
+  - 검증: 그린 SVG 445문서 3,947쪽 같음, setup --clean --build, 편집 13/13, br.py 다섯 문서, 웹 글꼴 폴더, 폭 표 118/118 측정 지표와 같음, 새 clone 차분 적용
+  - 🔴 함정: core.autocrlf=true 라 engine.patch 가 커밋 때 LF 로 바뀌어 저장됐다(원래 CRLF 줄 3,829). `.gitattributes` 의 `-text` 와 다시 add 로 고침. 차분을 바꿀 때 `git ls-files --eol` 이 i/mixed 인지 본다
+  - 남은 것(요청 때만): 푸시와 릴리스(prebuilt.json 이 옛 묶음이라 pre-push 훅이 막는다. release.mjs 뒤 prebuilt.json 커밋), 다른 PC 용 실측 자료 전달 방법, 남은 차이 목록(branches.md 끝)
