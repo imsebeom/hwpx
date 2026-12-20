@@ -127,3 +127,8 @@
   - 검증: 그린 SVG 445문서 3,947쪽 같음, setup --clean --build, 편집 13/13, br.py 다섯 문서, 웹 글꼴 폴더, 폭 표 118/118 측정 지표와 같음, 새 clone 차분 적용
   - 🔴 함정: core.autocrlf=true 라 engine.patch 가 커밋 때 LF 로 바뀌어 저장됐다(원래 CRLF 줄 3,829). `.gitattributes` 의 `-text` 와 다시 add 로 고침. 차분을 바꿀 때 `git ls-files --eol` 이 i/mixed 인지 본다
   - 남은 것(요청 때만): 푸시와 릴리스(prebuilt.json 이 옛 묶음이라 pre-push 훅이 막는다. release.mjs 뒤 prebuilt.json 커밋), 다른 PC 용 실측 자료 전달 방법, 남은 차이 목록(branches.md 끝)
+- **12-21 푸시, C:\dev 이전, 다른 프로젝트 반영(사용자 지시)**
+  - 스킬 main 8a8c1c0 을 origin, hwpx 두 원격에 푸시(릴리스 editor-e8232642ae73, README 갱신). 이 폴더 dev 는 푸시하지 않음(확인 대기)
+  - 🔴 `C:\dev` 의 clean, tmp, prune, re, ref, hv, pwrun, dl 은 `D:\.completed\hwpx dev` 로 옮기고 `C:\dev\<이름>` 은 정션으로 남겼다(옛 경로 그대로 동작, 안쪽 정션 954개 다시 만듦, 기록 `D:\.completed\hwpx dev\_move.log`). 빌드 캐시 target* 와 cb199, 10월 낱개 로그는 삭제. C 에 남긴 것: cargo, rustup, mingw64(환경 변수), sftpgo(돌고 있는 drive.egpt.kr 서버). C 여유 485 → 948GB
+  - 다른 프로젝트 전수 조사(old, 보관, 아카이브, .test 제외, .years 포함): 스킬을 경로로 부르는 스크립트 160개는 없는 이름 0. 고친 곳: `.deploy/2610 HWPX PWA`(site 다시 빌드, ot-fuzz 21/21, e2e-p2p 일치, 배포 승인 대기), `.deploy/notion2hwpx`(vendor 동기화 32a1cd5, 함초롬바탕 유지 de7f8d8, 배포 승인 대기). 학교교육과정 위키는 원본 rhwp v0.9.2 끼워 넣기 API 를 써서 그대로 둠(v0.8.6 화면은 8개 호출 중 loadFile 만 지원)
+  - 원본 rhwp 는 v0.9.3(12-21, v0.8.6 뒤 약 1만 커밋, renderer 23.7만 → 46.5만 줄). 제안: 바탕을 v0.9.3 으로 올리고 우리 조판 코어를 다시 얹기, 먼저 시험 적용으로 충돌 규모 측정(사용자 답 대기). 받아 둔 소스 `~/.cache/rhwp-src/v0.9.3`
