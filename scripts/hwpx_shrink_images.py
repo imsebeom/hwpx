@@ -10,7 +10,7 @@
 - 형식이 바뀐 그림은 content.hpf의 href와 media-type만 고친다(id는 그대로라 본문 참조 불변).
 - 본문 그림이 아닌 참조(header.xml의 채우기 그림 등)는 크기를 몰라 긴 변 --cap 픽셀로만 줄인다.
 
-사용: python hwpx_shrink_images.py 입력.hwpx 출력.hwpx [--dpi 200] [--quality 88] [--cap 2000] [--min-side 800]
+사용: python hwpx_shrink_images.py 입력.hwpx 출력.hwpx [--dpi 200] [--quality 88] [--cap 2000] [--min-side 800] [--only image3,image7]
 """
 
 import argparse
@@ -128,19 +128,22 @@ def rescale_pics(xml, ratios):
         ref = re.search(r'binaryItemIDRef="([^"]+)"', pic)
         if not ref or ref.group(1) not in ratios:
             return pic
-        kx, ky = ratios[ref.group(1)]
+        kx, ky, pw, ph = ratios[ref.group(1)]
+        # 반올림으로 imgDim, imgClip이 새 픽셀 × 75보다 커지면 한/글 PDF 저장이 그림 밖을 읽다 꺼진다
+        # (2026-10-29 교육력제고 합본 축소판: 화면 열기는 되고 「PDF로 저장」만 실패, 120곳이 0.2픽셀쯤 넘침)
+        mx, my = pw * 75, ph * 75
 
         def dim(d):
             return (
-                f'<hp:imgDim dimwidth="{round(int(d.group(1)) * kx)}" '
-                f'dimheight="{round(int(d.group(2)) * ky)}"'
+                f'<hp:imgDim dimwidth="{min(mx, round(int(d.group(1)) * kx))}" '
+                f'dimheight="{min(my, round(int(d.group(2)) * ky))}"'
             )
 
         def clip(c):
-            left, right, top, bottom = map(int, c.groups())
+            left, right, top, bottom = (int(v) for v in c.groups())
             return (
-                f'<hp:imgClip left="{round(left * kx)}" right="{round(right * kx)}" '
-                f'top="{round(top * ky)}" bottom="{round(bottom * ky)}"'
+                f'<hp:imgClip left="{min(mx, round(left * kx))}" right="{min(mx, round(right * kx))}" '
+                f'top="{min(my, round(top * ky))}" bottom="{min(my, round(bottom * ky))}"'
             )
 
         pic = re.sub(r'<hp:imgDim dimwidth="(\d+)" dimheight="(\d+)"', dim, pic)
@@ -164,6 +167,7 @@ def main():
     ap.add_argument("--quality", type=int, default=88)
     ap.add_argument("--cap", type=int, default=2000)
     ap.add_argument("--min-side", type=int, default=800)
+    ap.add_argument("--only", help="쉼표로 나눈 그림 이름(image12 꼴)만 줄인다. 원인 그림 찾기용")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -189,7 +193,7 @@ def main():
             continue
         data = zin.read(n)
         before += len(data)
-        if stem not in need and stem not in other:
+        if (stem not in need and stem not in other) or (a.only and stem not in a.only.split(",")):
             after += len(data)
             continue  # 쓰이지 않는 그림은 건드리지 않는다
         try:
@@ -202,7 +206,7 @@ def main():
             continue
         new, new_ext, note, ratio = r
         if ratio != (1.0, 1.0):
-            ratios[stem] = ratio
+            ratios[stem] = (*ratio, *Image.open(io.BytesIO(new)).size)
         after += len(new)
         new_name = f"BinData/{stem}.{new_ext}"
         out_bin[n] = (new_name, new)
