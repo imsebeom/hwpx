@@ -35,7 +35,7 @@ export function sourceHash() {
     h.update(/\.(rs|ts|js|mjs|json|md|css|html)$/.test(rel) ? Buffer.from(buf.toString('utf8').replace(/\r\n/g, '\n')) : buf);
   };
   add('setup.mjs');
-  for (const d of ['patches', 'plugin']) for (const rel of walk(path.join(HERE, d))) add(`${d}/${rel}`);
+  for (const d of ['engine', 'patches', 'plugin']) for (const rel of walk(path.join(HERE, d))) add(`${d}/${rel}`);
   return h.digest('hex');
 }
 

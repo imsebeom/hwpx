@@ -1,4 +1,0 @@
-// ==== find ====
-                    rule_rows: None, rule_top: None,
-// ==== replace ====
-                    rule_rows: None, rule_cells: None, rule_top: None,
