@@ -15,7 +15,7 @@ HWPX(한컴오피스 한글 개방형 문서) 생성, 편집, 병합을 위한 C
 |------|-----------------|----------|------------------|
 | 기반 fork | [jkf87/hwpx-skill](https://github.com/jkf87/hwpx-skill) | 원본 라이선스 | 최초 기반. ZIP-level 치환 워크플로우, 템플릿 구조, 기본 빌드 패턴 |
 | 알고리즘 포팅 | [edwardkim/rhwp](https://github.com/edwardkim/rhwp) | MIT (© 2025-2026 Edward Kim) | 표 계산식 엔진, 네임스페이스 헬퍼, UTF-16 오프셋, zip bomb 방어, 필드 API 포팅 (2026-04-18) |
-| 에디터 엔진 | [edwardkim/rhwp](https://github.com/edwardkim/rhwp) v0.8.6 (rhwp-studio + WASM) | MIT (© 2025-2026 Edward Kim) | 에디터 모드의 화면과 조판 엔진. `editor/setup.mjs` 가 태그 판을 받아 로컬에서 빌드하며 저장소에는 넣지 않는다. `editor/patches/*.rs` 는 rhwp 소스를 고친 조각이다 (2026-09-25) |
+| 에디터 엔진 | [edwardkim/rhwp](https://github.com/edwardkim/rhwp) v0.8.6 (rhwp-studio + WASM) | MIT (© 2025-2026 Edward Kim) | 에디터 모드의 화면과 조판 엔진. `editor/setup.mjs` 가 태그 판을 받아 로컬에서 빌드하며 저장소에는 넣지 않는다. 조판 엔진의 변경은 v0.8.6 대비 차분 하나 `editor/engine/engine.patch` 로 둔다(2026-12-20, 그 전에는 `editor/patches/*.rs` 조각 400여 개). 화면 쪽 변경은 `editor/patches/*.ts` (2026-09-25) |
 | 결함 제보 참고 | [pblsketch/openoffice](https://github.com/pblsketch/openoffice) (이음오피스) | Apache-2.0 | 같은 rhwp 엔진에 얹은 패치 0009(셀 영역 배경이 병합 칸에서 끊김)를 보고 우리 엔진에서도 같은 결함을 찾았다. 코드는 가져오지 않았고 한/글 사본 실험으로 규칙을 다시 확인해 `cellzone-span` 패치로 고쳤다 (2026-10-22) |
 | 편집 도구 | 형제 프로젝트 hwpx에디터기반AI | 자체 | `editor/plugin/lib/` 편집 도구 25종, 스냅샷 보호, 문서 개요, 행정문서 검수 (고치지 않고 복사, `SOURCE.md`) |
 | 앱 창 | [pywebview](https://github.com/r0x0r/pywebview) | BSD-3-Clause | 에디터 앱 창(WebView2). 한/글 단축키(Ctrl+N 계열)를 받기 위해 브라우저 탭 대신 쓴다 |
@@ -89,7 +89,7 @@ node ~/.claude/skills/hwpx/editor/setup.mjs   # 미리 빌드한 에디터 받�
 
 **업데이트 알림**(2026-10-14): 스킬을 쓰는 대화에서 Claude 가 `scripts/check_update.py` 로 하루 한 번 GitHub 를 확인하고, 새 변경이 있으면 목록을 보여 주고 받을지 묻는다. 직접 받으려면 `git -C ~/.claude/skills/hwpx pull` 뒤 에디터가 바뀌었으면 `node ~/.claude/skills/hwpx/editor/setup.mjs`.
 
-**`setup.mjs` 는 먼저 GitHub 릴리스의 미리 빌드한 에디터를 받는다**(2026-10-02). `editor/prebuilt.json` 의 원본 지문(`patches/`, `plugin/`, `setup.mjs`)이 받은 스킬과 같으면 그 묶음(엔진 패치가 모두 든 WASM 과 화면)을 받아 sha256 을 확인하고 푼다 — Rust 도 rhwp 소스도 필요 없다. 지문이 달라도(관리자가 릴리스를 빠뜨린 경우) 빌드하지 않고 지난 묶음을 받으며 경고만 낸다. 받기는 주소마다 세 번 시도하고, 그래도 실패하면 빌드로 넘어가지 않고 멈춘다(2026-10-03, 공유받은 PC 가 모르는 새 10분 넘게 빌드하던 것). 직접 빌드는 `--build` 일 때만 한다: Rust(`~/.cargo` 의 cargo, wasm-pack)가 있으면 `editor/patches/` 를 넣어 WASM 을 빌드하고, 없으면 npm 의 공식 WASM 을 쓴다(그때는 아래 「에디터 모드」의 엔진 패치가 빠진다).
+**`setup.mjs` 는 먼저 GitHub 릴리스의 미리 빌드한 에디터를 받는다**(2026-10-02). `editor/prebuilt.json` 의 원본 지문(`engine/`, `patches/`, `plugin/`, `setup.mjs`)이 받은 스킬과 같으면 그 묶음(엔진 패치가 모두 든 WASM 과 화면)을 받아 sha256 을 확인하고 푼다 — Rust 도 rhwp 소스도 필요 없다. 지문이 달라도(관리자가 릴리스를 빠뜨린 경우) 빌드하지 않고 지난 묶음을 받으며 경고만 낸다. 받기는 주소마다 세 번 시도하고, 그래도 실패하면 빌드로 넘어가지 않고 멈춘다(2026-10-03, 공유받은 PC 가 모르는 새 10분 넘게 빌드하던 것). 직접 빌드는 `--build` 일 때만 한다: Rust(`~/.cargo` 의 cargo, wasm-pack)가 있으면 받은 소스에 `editor/engine/engine.patch` 를 `git apply` 로 붙여 WASM 을 빌드하고, 없으면 npm 의 공식 WASM 을 쓴다(그때는 아래 「에디터 모드」의 조판 엔진이 빠진다). 이미 다른 엔진으로 빌드한 소스가 있으면 `--clean --build` 로 처음부터 한다.
 관리자는 엔진이나 플러그인을 고친 뒤 `node editor/setup.mjs --build` → `node editor/release.mjs`(gh 로그인 필요)로 hwpx, hwpx2 릴리스에 새 묶음을 올리고 `prebuilt.json` 을 커밋한다.
 
 **한글(한컴오피스)이 없어도 된다(2026-10-02).** HWP→HWPX 변환, 빌드 마지막 줄 배치 보정, 양식 미리보기 PDF 를 모두 rhwp 로 한다(`scripts/rhwp_convert.py`). 엔진은 처음 쓸 때 받아 캐시에 둔다.
@@ -167,7 +167,7 @@ $E stop
 | 편집 개선 (10-07~21) | 표 속 표 끌어 옮기기, 칸 여러 열(행)을 고르고 끝 테두리를 끌면 크기 비율대로 조절, 칸 테두리를 바깥 네 변, 안쪽 가로, 안쪽 세로로 나눠 고치기, 표 마지막 칸 → 와 첫 칸 ← 로 표 밖 드나들기. 각주: 표 칸 안 각주, 「각주」 스타일 새 각주, 각주 안 글자 모양(Ctrl+B, I, U), 복사 붙여넣기, 범위 지우기, 번호 다시 매기기, 찾아 바꾸기가 각주와 미주 안 글까지. 메모: 오른쪽 클릭 새 메모(한/글 형식), 메모 카드를 걸린 글 높이에. 오른쪽 클릭 메뉴(지우기, 스타일, 글머리표, 하이퍼링크), 글꼴 목록에 이 PC 설치 글꼴, 그림 넣기의 어울림 배치 |
 | 에디터 도구 | 셀 서식, 열 너비, 행 높이, 쪽 설정, 캡션, 정규식 치환, 행 복제, 쪽 번호, 미주, 수식, 칸 문단 지우기(`delete_cell_paragraphs`), 표 속 표 지우기. 빌더와 에디터 다리(`apply_ops`, `cli builder`, `start 원고.md`) |
 | 안전장치 | 떠 있는 문서의 다른 판을 `start` 로 다시 열지 않고 `run` 으로 고치게 막음, 포트를 정해 줄 때 다른 에디터의 포트면 멈춤, 오래된 인스턴스 폴더 자동 정리, WebView2 프로필 공용, 도구로 고친 뒤 높이와 쪽 계산을 새로 연 문서와 같게(편집 일관성 시험 `editor/tests/edit_consistency.mjs` 29종) |
-| 엔진 패치 | `editor/patches/*.rs` 300여 개(rhwp v0.8.6 위). 아래 「한/글 조판 맞추기」 참조. 줄 배치 없는 글자처럼 취급 표 결함([#7419](https://github.com/edwardkim/rhwp/issues/7419))은 [PR #7433](https://github.com/edwardkim/rhwp/pull/7433) 으로 보냈다 |
+| 조판 엔진 | `editor/engine/engine.patch`(rhwp v0.8.6 대비 차분 하나, 만든 법과 검증은 `editor/engine/README.md`). 아래 「한/글 조판 맞추기」 참조. 글꼴 폭 표 도구 `editor/font-metrics.mjs` 는 한/글로 잰 폭 표가 `~/.claude/cache/hwpx-editor/metrics/` 에 있으면 먼저 쓰고, 없으면 저장소의 공개 `hft-metrics.json` 과 설치된 글꼴 파일로 잰다. 줄 배치 없는 글자처럼 취급 표 결함([#7419](https://github.com/edwardkim/rhwp/issues/7419))은 [PR #7433](https://github.com/edwardkim/rhwp/pull/7433) 으로 보냈다 |
 
 ### 한/글 조판 맞추기 (2026-10-17~)
 
@@ -185,8 +185,9 @@ $E stop
   10-17 처음 값은 354문서를 한/글이 저장해 둔 줄 배치와 비교한 것이다. 한/글은 열 때 저장된 줄 배치를 믿고 다시 조판하지 않아 낡은 정답이 섞여 있었다. 그래서 10-19 부터 한/글이 새로 조판한 정답본(327문서)으로 바꿨다(이 기준으로 옛 정답본 쪽수는 99.7%).
 
 - 넣은 규칙(일부): 함초롬, 휴먼명조, 한양, 한컴 내장 글꼴의 실측 글자 폭 표, 「글꼴에 어울리는 빈칸」, 고정폭과 묶음 빈칸, 문장 부호 글꼴 범주, 라틴과 한글 사이 줄 꺾기, 「한 줄로 입력」 문단, 번호와 글머리표 문단 폭, 100% 미만 줄 간격, Word 호환 문서 줄 높이, 쪽 끝 표 자르기와 행 압축, 자리 차지 표 미루기, 쪽 영역 제한 표, 각주 높이, 셀 영역 배경의 병합 칸 범위, 설치되지 않은 글꼴의 한컴바탕 대체(기호와 한자는 함초롬바탕, [airmang/python-hwpx](https://github.com/airmang/python-hwpx) 변경 기록을 보고 한/글로 다시 확인). 규칙마다 근거 실험과 패치 이름을 `test/conformance/lab/README.md` 표에 적었다.
-- 회귀: 고칠 때마다 실사용 문서 354개 1,990쪽의 SVG 해시를 직전 엔진과 비교하고, 바뀐 문서는 한/글 PDF 와 맞대 본다. 엔진 시험 `cargo test --lib` 3,889개를 통과시킨다.
-- 남은 것: 그리기 위치(줄 기준선)는 한/글 PDF 와 2pt 넘게 다른 줄이 아직 15% 안팎이다. 각주 있는 쪽은 엔진이 한/글보다 한두 줄 일찍 쪽을 끝낸다(안전 여유 40px).
+- 회귀: 고칠 때마다 실사용 문서 354개 1,990쪽의 SVG 해시를 직전 엔진과 비교하고, 바뀐 문서는 한/글 PDF 와 맞대 본다. 엔진 시험 `cargo test --lib` 3,608개와 통합 시험 8,430개(실패 177개는 옛 판부터 있던 것, 새 실패 0)를 통과시킨다.
+- 2026-12-20 규칙 기반 조판 엔진으로 교체: 문서마다 예외를 덧대던 패치를 걷어 내고 쪽 나누기, 줄 나누기, 표, 각주, 머리말, 수식 배치를 규칙 하나씩으로 다시 짰다. 작업에 쓰지 않은 새 문서 118개(HWPX 84, HWP 34)에서 쪽수가 모두 한/글과 같고, 한/글 PDF 와 글자 위치가 2pt 넘게 다른 글자는 HWPX 63/669,540, HWP 175/592,756 이다. 1만 자 문서의 키 입력은 한 번에 51ms(그 전 판 178ms).
+- 남은 것: 하이픈 사전이 한/글과 달라 영어 낱말 나눔 자리가 몇 곳 다르다. 메모 표시 방식, 결합 부호 줄, 좁은 압축 줄의 빈칸 몇 개가 다르다.
 
 ## airmang/hwpx-skill 이식 + python-hwpx 2.x 활용 (2026-05-05)
 
