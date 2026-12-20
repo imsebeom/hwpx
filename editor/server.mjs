@@ -471,17 +471,20 @@ const server = http.createServer(async (req, res) => {
       writeSession({ proxyMap: proxy?.map ?? null });
       // 엔진에 폭 표가 없는 글꼴은 설치된 글꼴 파일에서 읽어 함께 보낸다(font-metrics.mjs).
       // 호스트 페이지가 문서를 열기 전에 브라우저 엔진에 등록한다 — 한/글처럼 실제 글꼴 폭으로 줄을 나눈다
+      // HWP 원본도 같은 규칙으로 보낸다(font-metrics.mjs 가 엔진의 getUsedFontFaces 로 글꼴 이름을 읽는다).
+      // 폭 표를 못 만들면 조용히 엔진 어림으로 열지 않고 호스트 화면에 알린다(fontMetricsError)
       let fontMetrics = [];
-      if (/\.hwpx$/i.test(s.source)) {
-        try {
-          const fonts = docFontMetrics(buf, await engineModule());
-          fontMetrics = fonts.metrics;
-          if (fonts.read.length) logEvent('fonts', { read: fonts.read, missing: fonts.missing });
-        } catch (e) {
-          logEvent('error', { where: '글꼴 폭 표', error: String(e?.message || e).slice(0, 300) });
-        }
+      let fontMetricsError = null;
+      try {
+        const fonts = docFontMetrics(buf, await engineModule());
+        fontMetrics = fonts.metrics;
+        if (!fontMetrics.length) fontMetricsError = '글꼴 폭 표가 비었다(엔진이 등록을 지원하지 않거나 문서 글꼴 이름을 못 읽음)';
+        if (fonts.read.length || fonts.missing.length) logEvent('fonts', { read: fonts.read, missing: fonts.missing });
+      } catch (e) {
+        fontMetricsError = String(e?.message || e).slice(0, 300);
+        logEvent('error', { where: '글꼴 폭 표', error: fontMetricsError });
       }
-      return sendJson(res, 200, { ok: true, fileName: path.basename(s.source), proxyImages: proxy?.images ?? 0, fontMetrics, base64: buf.toString('base64') });
+      return sendJson(res, 200, { ok: true, fileName: path.basename(s.source), proxyImages: proxy?.images ?? 0, fontMetrics, fontMetricsError, base64: buf.toString('base64') });
     }
     return serveStatic(req, res, p);
   } catch (e) {

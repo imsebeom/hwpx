@@ -152,13 +152,17 @@ async function openFromServer() {
   const r = await fetch('/api/doc').then((x) => x.json());
   if (!r.ok) { setStatus('열 문서 없음', 'err'); return { ok: false, error: '세션에 문서가 없다' }; }
   // 엔진에 폭 표가 없는 글꼴은 서버가 설치된 글꼴 파일에서 읽어 보낸다. 문서를 열기 전에 등록해야 그 폭으로 줄을 나눈다
+  // 폭 표가 없거나 등록에 실패하면 엔진 어림 폭으로 줄을 나눠 한/글과 달라진다. 조용히 넘어가지 않고 알린다
+  let fontWarn = r.fontMetricsError || (r.fontMetrics?.length ? null : '글꼴 폭 표 없음');
   if (r.fontMetrics?.length) {
-    try { await plugin('registerFontMetrics', r.fontMetrics); } catch (e) { log(`글꼴 폭 표 등록 실패: ${e?.message || e}`); }
+    try { await plugin('registerFontMetrics', r.fontMetrics); } catch (e) { fontWarn = `글꼴 폭 표 등록 실패: ${e?.message || e}`; }
   }
+  if (fontWarn) log(`${fontWarn}: 줄 나눔이 한/글과 다를 수 있다`);
   const res = await studio.loadFile(fromBase64(r.base64), r.fileName, { skipUnsavedGuard: true });
   bindSourceHandle(r.fileName);
   $('doc').textContent = r.proxyImages ? `${r.fileName} · 그림 축소 보기(저장하면 원본 그림으로)` : r.fileName;
   document.title = `${r.fileName} · Claude 연결`;
+  if (fontWarn) setStatus(`${fontWarn}: 줄 나눔이 한/글과 다를 수 있다`, 'err');
   await snapshot('open');
   return { ok: true, pageCount: res.pageCount };
 }
