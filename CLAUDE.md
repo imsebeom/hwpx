@@ -140,4 +140,7 @@
   - 원본 옛 조판 파일 381개와 보조 모듈 17개 삭제(`deleted_upstream_pipeline.txt`, 아랍 문맥 글자꼴 같은 원본 기능이 조판 경로 안에 있어 함께 빠짐: 뒤에 되살릴지 판단)
   - 도구: `apply_policy.py`, `hunks.py`(충돌 조각 보기와 풀기), `port/lib.py`(master 에서 항목 떼어 넣기), `port/p01_paragraph.py`, `p02_model.py`, `prune_mods.py`. 우리 변경 보관 `ours_patches/`(137 파일)
   - 컴파일 오류 흐름(cargo check --lib): 1056 → 734 → 342 → 215(이름 해석 단계. 이 뒤 형 오류 단계가 따로 나옴). 호환 층 `src/renderer/composer/upstream_compat.rs`(원본 호출부가 부르는 줄 위치 다시 계산은 규칙 코어에서 빈 함수)
-  - 다음: 이름 오류 215(원본 편집 명령, PDF 가져오기, 글꼴 환경이 부르는 옛 조판 함수) → 형 오류 → `ours_patches/` 다시 얹기(기능 패치) → 시험과 판정
+  - 12-21 오후: `cargo check --lib --bins` 통과(가지 r093 c6df92fb, 로컬). 표본 hwpx 327개 모두 열리고 쪽수 327/327 한/글과 같음(`/c/dev/tmp/r093run/pc.sh`, pccmp.py), 문서 40개 SVG 내보내기 멈춤 0. 조판은 master 규칙 코어, 그리기와 편집 명령은 원본
+  - 방침 변경: `queries/rendering.rs` 는 원본 바탕에 master 쪽 나누기 함수를 넣음, `commands/text_editing.rs` 는 master 판. 보기 창 단위 조판과 내보내기 때 줄 다시 적기는 규칙 코어 전체 조판으로 대신(판정 때 여는 시간, 편집 뒤 저장본 확인)
+  - 아직 잇지 못한 자리는 `r093-stub` 표지(약 110곳: 편집 명령 진입점, 글꼴 진단, 원본 저장 줄 보조). `grep -rn r093-stub src` 가 0 이 되어야 단계 A 끝. 도구는 `rebase093/port/`(stub_callers.py, unstub_up.py, realize.py, del_dead_stubs.py)
+  - 다음: 측정용 실행 파일(claude-linestarts, Cargo.toml 에 [[bin]] 등록) 릴리스 빌드 → 글자 위치(sx/charpos.py)와 cl4.sh 로 master 7246c81 값과 대조 → 임시 대체 해소 → `ours_patches/` 다시 얹기 → lib, 통합, 편집 시험, wasm, 타이핑
