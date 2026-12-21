@@ -146,4 +146,8 @@
   - 12-21 저녁~밤(가지 r093 0699f643, 로컬): 단계 B(우리 변경 다시 얹기) 파서부터. HWPX 파서(section, mod, header), HWP5 본문 파서 병합, 규칙 파서 함수는 `parser/rule_parse.rs` 로 모음. newval2 글자 위치(exe_r093d): HWPX 84문서 중 83, HWP 34문서 중 33이 master 와 같음(쪽수 모두 같음). 남은 v083, w002 는 원본 모형이 하이픈 표지(비트 19)를 지운 것(p32 로 고침, 재측정 중). 고친 원인: 불러오기 첫 쪽 나누기의 band_fit_pending, HWP 저장 줄 표지, 각주 모양 바이트 순서
   - 도구: `/c/dev/tmp/r093run/meas.sh <이름>`(빌드 + newval2 측정, 끝 MEASDONE), `wide.sh <이름>`(일곱 묶음 + 시험 문서 976 을 master exe_nva39 와 쪽수, 문단 쪽, 규칙 줄로 대조, 끝 WIDEDONE), `lsdiff.py`, `cpcmp.py`, `svgcmp.py`, `linex.py`
   - 사용자 확인(12-21): 조판은 원본을 따르지 않는다. 이번 한 번 바탕을 올린 뒤 원본은 필요한 기능이 생길 때만 골라 받는다
-  - 다음: 측정용 실행 파일(claude-linestarts, Cargo.toml 에 [[bin]] 등록) 릴리스 빌드 → 글자 위치(sx/charpos.py)와 cl4.sh 로 master 7246c81 값과 대조 → 임시 대체 해소 → `ours_patches/` 다시 얹기 → lib, 통합, 편집 시험, wasm, 타이핑
+  - 12-21 밤(가지 r093 de5c74f8, 로컬): 단계 A 끝(임시 대체 0, 시험 코드까지 컴파일). 조판 대조 wide_r093g: 일곱 묶음 모두 master 와 같고 시험 문서 976 중 975 같음. lib 3,580 통과 6 실패(원본 새 규칙과 master 규칙이 맞서는 자리, 판단 대기). 통합 it_g: 통과 12,236 실패 1,768, master 와 이름 대조 새 실패 68(환경을 채우기 전 385), 원본 새 시험 실패 1,685(절반가량이 원본 조판 기대값), master 에만 있던 시험 722
+  - 통합 시험은 전용 트리 `C:/dev/clean/wt_r093t`(캐시 target-r093t)에서 `/c/dev/tmp/r093run/itall.sh <이름>`(끝 ITALLDONE), 대조 `itcmp.py <master 로그> it_<이름>.log <접두>`. master 기준 로그 `C:/dev/clean/sx/itest_nva39.log`(8,430/177), lib `C:/dev/tmp/d14/gm_lib_nva39.log`
+  - 🔴 함정: 원본 clone 은 autocrlf 로 CRLF 라 거기서 복사한 자료는 해시가 달라진다(up_lf 에서 복사, `rebase093/sync_lf.py`). 시험 트리의 samples, pdf, mydocs 는 정션이 아니라 실제 사본이어야 한다(경로 정규화로 「저장소 밖」 판정). 이상 징후 기준선(text_overlap, off_canvas, body_overflow)은 원본 조판과 원본 검출기로 잰 값이라 우리 조판과 바로 비교할 수 없다
+  - PDF 가져오기는 미연결(원본 조판 함수를 부름), 수식 규칙은 아직 원본 판, 스튜디오 패치 7개는 v0.9.3 화면에 안 붙음
+  - 다음: it_h(줄 끝 고친 뒤) 결과 → 새 실패 묶음 D 저장, F 무효화 정책(담당 r093-libfix), E 조판과 그리기(master CLI `target-m39` 와 SVG 대조) → 원본 새 실패 분류 → master 에만 있던 시험 722 되살리기 → 편집 시험, wasm, 타이핑, 브라우저 → 사용자 확인 뒤 스킬 반영
