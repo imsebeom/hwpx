@@ -134,3 +134,10 @@
   - 원본 rhwp 는 v0.9.3(12-21, v0.8.6 뒤 약 1만 커밋, renderer 23.7만 → 46.5만 줄). 제안: 바탕을 v0.9.3 으로 올리고 우리 조판 코어를 다시 얹기, 먼저 시험 적용으로 충돌 규모 측정(사용자 답 대기). 받아 둔 소스 `~/.cache/rhwp-src/v0.9.3`
   - 12-21 오후(사용자 「순차적으로 다 하자」): 협업 사이트 배포(두 주소 wasm md5 6a0b7402), notion2hwpx Cloud Run 재배포(리비전 00020-xiw, 공개 노션 페이지로 후보와 운영 확인), 이 폴더 dev 푸시(9e9c715, 가드 통과). 위키는 그대로
   - v0.9.3 시험 적용(`C:/dev/clean/rebase093/trial_v093.tsv`, 도구 trial_apply.py, 트리 변경 없음): 차분 389 파일 중 그대로 붙는 것 277(새 코어 15 파일 2.5만 줄 포함), 충돌 111(9.4만 줄, 대부분 옛 조판 삭제: table_layout, layout.rs, paragraph_layout, line_breaking), 대상 없음 1. 충돌 영역 renderer 42, document_core 26, parser 12, serializer 12, model 10. 본작업(바탕 올리기)은 사용자 결정 대기
+- **12-21 v0.9.3 바탕 올리기 본작업 시작(사용자 「시작하자」, master 와 스킬은 통과 전까지 그대로)**: 기록 정본은 `C:/dev/clean/rebase093/progress.md`
+  - 작업 트리 `C:/dev/clean/wt_r093`(가지 `r093`), 빌드 캐시 `C:/dev/clean/target-r093`. 엔진 저장소에 코드 경로만 담은 스냅샷 가지 `up-v0.8.6`, `up-v0.9.3`. 참고 트리 `refs/r093/{markers,zdiff3,xtheirs}`
+  - 3방향 병합 충돌 184 파일. 방침: 충돌 파일 기본은 원본 판, 옛 조판 경로(layout, composer, pagination 등)와 측정 기반(style_resolver, font_metrics_data, overlays), 조판 트리에 묶인 rendering.rs, cursor_rect.rs 는 master 판. 수식 폴더는 원본 판(우리 실측 규칙을 다시 얹을지는 뒤에 대조). 조각 단위 자동 풀기는 문법과 뜻이 깨져 쓰지 않음
+  - 원본 옛 조판 파일 381개와 보조 모듈 17개 삭제(`deleted_upstream_pipeline.txt`, 아랍 문맥 글자꼴 같은 원본 기능이 조판 경로 안에 있어 함께 빠짐: 뒤에 되살릴지 판단)
+  - 도구: `apply_policy.py`, `hunks.py`(충돌 조각 보기와 풀기), `port/lib.py`(master 에서 항목 떼어 넣기), `port/p01_paragraph.py`, `p02_model.py`, `prune_mods.py`. 우리 변경 보관 `ours_patches/`(137 파일)
+  - 컴파일 오류 흐름(cargo check --lib): 1056 → 734 → 342 → 215(이름 해석 단계. 이 뒤 형 오류 단계가 따로 나옴). 호환 층 `src/renderer/composer/upstream_compat.rs`(원본 호출부가 부르는 줄 위치 다시 계산은 규칙 코어에서 빈 함수)
+  - 다음: 이름 오류 215(원본 편집 명령, PDF 가져오기, 글꼴 환경이 부르는 옛 조판 함수) → 형 오류 → `ours_patches/` 다시 얹기(기능 패치) → 시험과 판정
