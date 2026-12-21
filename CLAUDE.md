@@ -143,4 +143,7 @@
   - 12-21 오후: `cargo check --lib --bins` 통과(가지 r093 c6df92fb, 로컬). 표본 hwpx 327개 모두 열리고 쪽수 327/327 한/글과 같음(`/c/dev/tmp/r093run/pc.sh`, pccmp.py), 문서 40개 SVG 내보내기 멈춤 0. 조판은 master 규칙 코어, 그리기와 편집 명령은 원본
   - 방침 변경: `queries/rendering.rs` 는 원본 바탕에 master 쪽 나누기 함수를 넣음, `commands/text_editing.rs` 는 master 판. 보기 창 단위 조판과 내보내기 때 줄 다시 적기는 규칙 코어 전체 조판으로 대신(판정 때 여는 시간, 편집 뒤 저장본 확인)
   - 아직 잇지 못한 자리는 `r093-stub` 표지(약 110곳: 편집 명령 진입점, 글꼴 진단, 원본 저장 줄 보조). `grep -rn r093-stub src` 가 0 이 되어야 단계 A 끝. 도구는 `rebase093/port/`(stub_callers.py, unstub_up.py, realize.py, del_dead_stubs.py)
+  - 12-21 저녁~밤(가지 r093 0699f643, 로컬): 단계 B(우리 변경 다시 얹기) 파서부터. HWPX 파서(section, mod, header), HWP5 본문 파서 병합, 규칙 파서 함수는 `parser/rule_parse.rs` 로 모음. newval2 글자 위치(exe_r093d): HWPX 84문서 중 83, HWP 34문서 중 33이 master 와 같음(쪽수 모두 같음). 남은 v083, w002 는 원본 모형이 하이픈 표지(비트 19)를 지운 것(p32 로 고침, 재측정 중). 고친 원인: 불러오기 첫 쪽 나누기의 band_fit_pending, HWP 저장 줄 표지, 각주 모양 바이트 순서
+  - 도구: `/c/dev/tmp/r093run/meas.sh <이름>`(빌드 + newval2 측정, 끝 MEASDONE), `wide.sh <이름>`(일곱 묶음 + 시험 문서 976 을 master exe_nva39 와 쪽수, 문단 쪽, 규칙 줄로 대조, 끝 WIDEDONE), `lsdiff.py`, `cpcmp.py`, `svgcmp.py`, `linex.py`
+  - 사용자 확인(12-21): 조판은 원본을 따르지 않는다. 이번 한 번 바탕을 올린 뒤 원본은 필요한 기능이 생길 때만 골라 받는다
   - 다음: 측정용 실행 파일(claude-linestarts, Cargo.toml 에 [[bin]] 등록) 릴리스 빌드 → 글자 위치(sx/charpos.py)와 cl4.sh 로 master 7246c81 값과 대조 → 임시 대체 해소 → `ours_patches/` 다시 얹기 → lib, 통합, 편집 시험, wasm, 타이핑
