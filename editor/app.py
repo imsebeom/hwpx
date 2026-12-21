@@ -21,6 +21,12 @@ url = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:7780/"
 if "client=" not in url:
     url += ("&" if "?" in url else "?") + "client=app"
 title = sys.argv[2] if len(sys.argv) > 2 else "HWPX 에디터 · Claude"
+# 작업 표시줄이 파이썬 아이콘으로 묶지 않게 이 프로세스에 앱 이름을 따로 준다(창 아이콘은 아래 webview.start 의 icon)
+ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.ico")
+if sys.platform == "win32":
+    import ctypes
+
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("imsebeom.hwpx.editor")
 
 
 class Api:
@@ -79,6 +85,7 @@ window.events.closing += on_closing
 # 두 쪽 보기, 확대 비율 같은 에디터 설정(localStorage)이 다음 실행에도 남도록 저장 공간을 고정한다.
 # 인스턴스마다 두면 세션마다 WebView2 프로필(60~400MB)이 새로 쌓이므로 모든 인스턴스가 하나를 함께 쓴다(2026-10-08 130개 7.5GB).
 webview.start(
+    icon=ICON,
     private_mode=False,
     storage_path=os.path.join(
         os.path.expanduser("~"), ".claude", "cache", "hwpx-editor", "webview"
