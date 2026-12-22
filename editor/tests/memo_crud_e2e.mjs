@@ -57,7 +57,8 @@ check('되돌리기', list().length === m0.length && JSON.stringify(list().map((
 // ⑤ 패널 「고치기」 → 친 뒤 Ctrl+Enter
 await f.locator('.claude-memo-panel li').nth(1).hover();
 await f.locator('.claude-memo-panel li').nth(1).locator('.acts button', { hasText: '고치기' }).click();
-const box = f.locator('.claude-memo-panel textarea');
+// 편집 칸은 메모 본문 서식(스킬 894e6be, 2026-10-31)부터 textarea 가 아니라 contentEditable 상자(.memo-edit)다
+const box = f.locator('.claude-memo-panel .memo-edit');
 await box.fill('패널에서 고침\n두 줄');
 await box.press('Control+Enter');
 await page.waitForTimeout(800);
@@ -77,6 +78,6 @@ if (file && fs.existsSync(file)) {
   const w = await import(pathToFileURL(path.join(dir, 'rhwp.js')).href);
   w.initSync({ module: fs.readFileSync(path.join(dir, 'rhwp_bg.wasm')) });
   const doc = new w.HwpDocument(new Uint8Array(fs.readFileSync(file)));
-  const re = JSON.parse(doc.getMemoList());
+  const re = JSON.parse((doc.claudeGetMemoList ?? doc.getMemoList).call(doc));   // rhwp v0.9.3: 우리 목록 함수는 claudeGetMemoList
   check('저장본 다시 열기', re.length === m0.length && re.some((x) => x.text === '패널에서 고침\n두 줄'), `${re.length}개`);
 } else check('저장본 찾기', false, saved);

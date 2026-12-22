@@ -6,13 +6,24 @@
   | { kind: 'cells'; cellIdxes: number[]; propsByCell?: Record<string, unknown>[] }
 // ==== next ====
           for (const cellIdx of target.cellIdxes) {
-            const r = wasm.setCellProperties(
-              this.sec, this.ppi, this.ci, cellIdx,
-              this.props as Partial<CellProperties>,
-            );
+            const r = nested
+              ? wasm.setCellPropertiesByPath(
+                  this.sec, this.ppi, this.cellPath!, cellIdx,
+                  cellProps as Partial<CellProperties>,
+                )
+              : wasm.setCellProperties(
+                  this.sec, this.ppi, this.ci, cellIdx,
+                  cellProps as Partial<CellProperties>,
+                );
 // ==== replace ====
           for (const [k, cellIdx] of target.cellIdxes.entries()) {
-            const r = wasm.setCellProperties(
-              this.sec, this.ppi, this.ci, cellIdx,
-              (target.propsByCell?.[k] ?? this.props) as Partial<CellProperties>,
-            );
+            const ownProps = (target.propsByCell?.[k] ?? cellProps) as Partial<CellProperties>;
+            const r = nested
+              ? wasm.setCellPropertiesByPath(
+                  this.sec, this.ppi, this.cellPath!, cellIdx,
+                  ownProps,
+                )
+              : wasm.setCellProperties(
+                  this.sec, this.ppi, this.ci, cellIdx,
+                  ownProps,
+                );

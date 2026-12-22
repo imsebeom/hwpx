@@ -19,16 +19,18 @@
     return;
   }
 // ==== next ====
-export function finishPictureMoveDrag(this: any): void {
+  clearDropLine(this); // [claude-hwpx move-drop-line] 끌기가 끝나거나 취소되면 푸른 선을 지운다
 // ==== replace ====
-export function finishPictureMoveDrag(this: any): void {
-  if (this.pictureMoveState?.claudeCellPic) {
-    const s = this.pictureMoveState;
-    const up = this.claudeMouseUpEvent;
-    this.claudeMouseUpEvent = null;
-    const drop = up ? claudeCellPicDropUpdate(this, up) : s.claudeCellDrop;
-    claudeCellPicDropClear(this);
-    if (drop) claudeCellPicMove(this, s.ref, drop);
-    s.totalDeltaH = 0;
-    s.totalDeltaV = 0;
+  clearDropLine(this); // [claude-hwpx move-drop-line] 끌기가 끝나거나 취소되면 푸른 선을 지운다
+  claudeCellPicDropClear(this);
+// ==== next ====
+  if (state.claudeFlow) {
+    if (state.claudeDrop) {
+// ==== replace ====
+  if (state.claudeCellPic) {
+    // 놓은 좌표의 글자 자리는 바로 위 updatePictureMoveDrag 가 다시 쟀다
+    if (state.claudeCellDrop) claudeCellPicMove(this, state.ref, state.claudeCellDrop);
+    return;
   }
+  if (state.claudeFlow) {
+    if (state.claudeDrop) {

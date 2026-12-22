@@ -24,9 +24,9 @@ async function runPdfPrint(services: CommandServices, guidance = true): Promise<
     if (!surface) { fallback = true; return; }
 // ==== next ====
     if (err instanceof PrintPreviewBlockedError) {
-      alert('인쇄 미리보기 팝업이 차단되었습니다. 팝업 허용 후 다시 시도해주세요.');
+      alert(t('command.file.runPrintPreview.message'));
     } else {
-      showToast({ message: `인쇄 미리보기에 실패했습니다: ${msg}`, durationMs: 5000 });
+      showToast({ message: t('command.file.runPrintPreview.message.xc4753b', { p1: msg }), durationMs: 5000 });
     }
   } finally {
     if (!keepPreviewOpen) surface?.close();

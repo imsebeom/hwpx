@@ -20,7 +20,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { installPrebuilt, sourceHash } from './prebuilt.mjs';
 
-const RHWP_VERSION = '0.8.6';
+const RHWP_VERSION = '0.9.3';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BUILD = path.join(HERE, '.build');
 const RHWP = path.join(BUILD, 'rhwp');
@@ -83,9 +83,12 @@ function copyDir(src, dst) {
 }
 
 // 0. 미리 빌드한 에디터(prebuilt.json, GitHub 릴리스)를 받아서 풀고 끝낸다 — Rust 없는 PC 도
-//    엔진 패치가 든 에디터를 쓰고, 빌드(rhwp 소스, npm, Rust 8분 이상)를 건너뛴다. --build 면 늘 빌드한다.
+//    엔진 차분이 든 에디터를 쓰고, 빌드(rhwp 소스, npm, Rust 8분 이상)를 건너뛴다. --build 면 늘 빌드한다.
 //    받지 못하면 빌드로 넘어가지 않고 멈춘다(공유받은 PC 가 모르는 새 10분 넘게 빌드하던 것, 2026-10-03)
-if (!process.argv.includes('--build') && !process.argv.includes('--clean')) {
+// 개발용: HWPX_R093_PKG(이미 빌드한 wasm 꾸러미 폴더)를 주면 엔진을 빌드하지 않고 그 꾸러미를 쓴다(소스는 HWPX_R093_SRC 에서 복사)
+const DEV_PKG = process.env.HWPX_R093_PKG || '';
+const DEV_SRC = process.env.HWPX_R093_SRC || 'C:/dev/tmp/r093run/up_lf';
+if (!DEV_PKG && !process.argv.includes('--build') && !process.argv.includes('--clean')) {
   if (await installPrebuilt()) {
     console.log(`\n완료: 미리 빌드한 에디터 → ${path.join(HERE, 'studio-dist')}`);
     process.exit(0);
@@ -98,45 +101,65 @@ if (!process.argv.includes('--build') && !process.argv.includes('--clean')) {
 if (process.argv.includes('--clean')) rmrf(BUILD);
 fs.mkdirSync(BUILD, { recursive: true });
 
-// 1. 소스
-if (!fs.existsSync(path.join(STUDIO, 'package.json'))) {
-  sh(`git -c advice.detachedHead=false clone --depth 1 --branch v${RHWP_VERSION} https://github.com/edwardkim/rhwp.git rhwp`, BUILD);
+// 1. 소스. 줄 끝을 바꾸지 않고 받는다(엔진 차분이 LF 기준이다). 저장소의 LFS 자료(표본 문서)는 빌드에 쓰지 않으므로 받지 않는다
+if (DEV_PKG) {
+  for (const rel of ['rhwp-studio', 'npm', 'rhwp-shared', 'assets/fonts', 'vendor/npm', 'src/renderer/square_gradient.sksl', 'LICENSE']) {
+    const s = path.join(DEV_SRC, ...rel.split('/')), d = path.join(RHWP, ...rel.split('/'));
+    if (fs.existsSync(d)) continue;
+    if (!fs.existsSync(s)) throw new Error(`HWPX_R093_SRC 에 ${rel} 이 없다: ${DEV_SRC}`);
+    if (fs.statSync(s).isDirectory()) copyDir(s, d); else { fs.mkdirSync(path.dirname(d), { recursive: true }); fs.copyFileSync(s, d); }
+  }
+} else if (!fs.existsSync(path.join(STUDIO, 'package.json'))) {
+  exec('git', ['-c', 'advice.detachedHead=false', '-c', 'core.autocrlf=false', 'clone', '--depth', '1', '--branch', `v${RHWP_VERSION}`,
+    'https://github.com/edwardkim/rhwp.git', 'rhwp'], { cwd: BUILD, env: { ...process.env, GIT_LFS_SKIP_SMUDGE: '1' } });
 }
 
 // 2. WASM → ../pkg (studio 의 vite alias 가 여기를 본다)
 //    Rust(cargo, wasm-pack)가 있으면 엔진 차분을 붙인 소스로 직접 빌드하고, 없으면 npm prebuilt(원본 엔진)를 쓴다.
-//    prebuilt 에서는 머리말/꼬리말 쪽 번호가 저장 시 빠지지만 cli.mjs save 의 보정(hwpx-zip.mjs)이 살린다.
 const pkgDir = path.join(RHWP, 'pkg');
 const cargoBin = path.join(os.homedir(), '.cargo', 'bin');
-const hasRust = ['cargo', 'wasm-pack'].every((b) => fs.existsSync(path.join(cargoBin, `${b}${process.platform === 'win32' ? '.exe' : ''}`)));
-// 엔진은 v0.8.6 소스에 엔진 차분 하나(engine/engine.patch, 근거와 만든 법은 engine/README.md)를 붙여 빌드한다(2026-12-20, 규칙 기반 조판 엔진).
-// 차분이 바뀌면 지문이 달라져 다시 빌드한다. 소스에 다른 차분이나 옛 찾기, 바꾸기 패치가 붙어 있으면 --clean 으로 처음부터.
-const enginePatch = path.join(HERE, 'engine', 'engine.patch');
-const engineMark = `engine-${createHash('sha256').update(fs.readFileSync(enginePatch)).digest('hex').slice(0, 16)}`;
-const builtMark = path.join(pkgDir, '.claude-patched');
-const builtIds = fs.existsSync(builtMark) ? fs.readFileSync(builtMark, 'utf8') : '';
-const appliedMark = path.join(BUILD, '.claude-engine');
-if (hasRust && !builtIds.includes(engineMark)) {
-  const applied = fs.existsSync(appliedMark) ? fs.readFileSync(appliedMark, 'utf8').trim() : '';
-  if (applied !== engineMark) {
-    const dirty = (spawnSync('git', ['status', '--porcelain', '--', 'src', 'crates', 'Cargo.toml', 'tests'], { cwd: RHWP, encoding: 'utf8' }).stdout || '').trim();
-    if (dirty) throw new Error('.build/rhwp 소스가 이미 고쳐져 있다(다른 엔진 차분이나 옛 패치) — node setup.mjs --clean --build');
-    exec('git', ['apply', '--whitespace=nowarn', enginePatch], { cwd: RHWP });
-    fs.writeFileSync(appliedMark, engineMark);
-  }
-  const env = { ...process.env, PATH: `${cargoBin}${path.delimiter}${process.env.PATH}` };
-  guardTargetSize(env);
-  exec(path.join(cargoBin, 'wasm-pack'),['build', '--target', 'web', '--release', '--locked', '--out-dir', 'pkg'], { cwd: RHWP, env });
-  fs.writeFileSync(builtMark, `rhwp ${RHWP_VERSION} + ${engineMark}\n`);
-} else if (!hasRust && !fs.existsSync(path.join(pkgDir, 'rhwp_bg.wasm'))) {
+const hasRust = !DEV_PKG && ['cargo', 'wasm-pack'].every((b) => fs.existsSync(path.join(cargoBin, `${b}${process.platform === 'win32' ? '.exe' : ''}`)));
+if (DEV_PKG) {
   fs.mkdirSync(pkgDir, { recursive: true });
-  sh(`npm pack @rhwp/core@${RHWP_VERSION} --silent`, BUILD);
-  sh(`tar -xzf rhwp-core-${RHWP_VERSION}.tgz`, BUILD);
-  for (const f of fs.readdirSync(path.join(BUILD, 'package'))) {
-    if (f.startsWith('rhwp')) fs.copyFileSync(path.join(BUILD, 'package', f), path.join(pkgDir, f));
+  for (const f of fs.readdirSync(DEV_PKG)) if (f.startsWith('rhwp')) fs.copyFileSync(path.join(DEV_PKG, f), path.join(pkgDir, f));
+} else {
+  // 엔진은 원본 소스에 엔진 차분 하나(engine/engine.patch, 근거와 만든 법은 engine/README.md)를 붙여 빌드한다.
+  // 차분이 바뀌면 지문이 달라져 다시 빌드한다. 소스에 다른 차분이 붙어 있으면 --clean 으로 처음부터.
+  const enginePatch = path.join(HERE, 'engine', 'engine.patch');
+  const engineMark = `engine-${createHash('sha256').update(fs.readFileSync(enginePatch)).digest('hex').slice(0, 16)}`;
+  const builtMark = path.join(pkgDir, '.claude-patched');
+  const builtIds = fs.existsSync(builtMark) ? fs.readFileSync(builtMark, 'utf8') : '';
+  const appliedMark = path.join(BUILD, '.claude-engine');
+  if (hasRust && !builtIds.includes(engineMark)) {
+    const applied = fs.existsSync(appliedMark) ? fs.readFileSync(appliedMark, 'utf8').trim() : '';
+    if (applied !== engineMark) {
+      const dirty = (spawnSync('git', ['status', '--porcelain', '--', 'src', 'crates', 'Cargo.toml', 'Cargo.lock', 'build.rs'], { cwd: RHWP, encoding: 'utf8' }).stdout || '').trim();
+      if (dirty) throw new Error('.build/rhwp 소스가 이미 고쳐져 있다(다른 엔진 차분) — node setup.mjs --clean --build');
+      // 줄 끝을 바꾸지 않고 붙인다. autocrlf 가 켜진 PC 에서는 차분이 새로 만드는 글 파일이 CRLF 로 풀려
+      // 빌드에 끼워 넣는 자료(하이픈 사전)의 바이트가 달라진다
+      exec('git', ['-c', 'core.autocrlf=false', 'apply', '--whitespace=nowarn', enginePatch], { cwd: RHWP });
+      // Cargo.toml 의 생성 시험 구획은 tests/generated 의 파일을 가리키는데 그 파일은 원본 도구가 따로 만든다.
+      // wasm 빌드에는 시험이 필요 없으므로 구획을 걷는다(없는 파일을 가리키면 cargo 가 멈춘다)
+      const cargoToml = path.join(RHWP, 'Cargo.toml');
+      const ct = fs.readFileSync(cargoToml, 'utf8');
+      const b0 = ct.indexOf('# BEGIN RHWP GENERATED TEST TARGETS'), b1 = ct.indexOf('# END RHWP GENERATED TEST TARGETS');
+      if (b0 >= 0 && b1 > b0) fs.writeFileSync(cargoToml, ct.slice(0, b0) + ct.slice(b1));
+      fs.writeFileSync(appliedMark, engineMark);
+    }
+    const env = { ...process.env, PATH: `${cargoBin}${path.delimiter}${process.env.PATH}` };
+    guardTargetSize(env);
+    exec(path.join(cargoBin, 'wasm-pack'), ['build', '--target', 'web', '--release', '--locked', '--out-dir', 'pkg'], { cwd: RHWP, env });
+    fs.writeFileSync(builtMark, `rhwp ${RHWP_VERSION} + ${engineMark}\n`);
+  } else if (!hasRust && !fs.existsSync(path.join(pkgDir, 'rhwp_bg.wasm'))) {
+    fs.mkdirSync(pkgDir, { recursive: true });
+    sh(`npm pack @rhwp/core@${RHWP_VERSION} --silent`, BUILD);
+    sh(`tar -xzf rhwp-core-${RHWP_VERSION}.tgz`, BUILD);
+    for (const f of fs.readdirSync(path.join(BUILD, 'package'))) {
+      if (f.startsWith('rhwp')) fs.copyFileSync(path.join(BUILD, 'package', f), path.join(pkgDir, f));
+    }
+    rmrf(path.join(BUILD, 'package'));
+    rmrf(path.join(BUILD, `rhwp-core-${RHWP_VERSION}.tgz`));
   }
-  rmrf(path.join(BUILD, 'package'));
-  rmrf(path.join(BUILD, `rhwp-core-${RHWP_VERSION}.tgz`));
 }
 
 // 3. claude 플러그인 복사와 allowlist 등록
@@ -188,19 +211,8 @@ for (const p of [{ id: 'caret-axis-bridge', file: 'src/core/wasm-bridge.ts', don
   }
 }
 
-// 여러 줄에 걸친 병합 칸이 있는 셀 블록을 Shift+방향키로 경계 이동하면 병합 칸 옆 둘째 줄부터 이웃이 안 줄어 표가 뒤틀리던 것
-// (patches/boundary-resize-merged.ts). 스튜디오 소스를 찾아 바꾼다
-{
-  const f = path.join(STUDIO, 'src', 'engine', 'table-resize-updates.ts');
-  let src = fs.readFileSync(f, 'utf8');
-  if (!src.includes('[claude-hwpx boundary-merged]')) {
-    const [find, replace] = fs.readFileSync(path.join(HERE, 'patches', 'boundary-resize-merged.ts'), 'utf8').replace(/\r\n/g, '\n')
-      .replace(/^\/\/ ==== find ====\n/, '').split('\n// ==== replace ====\n');
-    const eol = (s) => (src.includes('\r\n') ? s.replace(/\r?\n/g, '\r\n') : s);
-    if (src.split(eol(find)).length !== 2) throw new Error('table-resize-updates.ts 에서 패치 자리(boundary-merged)를 하나로 못 찾았다');
-    fs.writeFileSync(f, src.replace(eol(find), eol(replace)));
-  }
-}
+// [r093] boundary-resize-merged 는 뺐다: v0.9.3 은 칸 선택 상태의 Shift+방향키(경계 이동), Alt+방향키(부분 조절)를 없앴다
+// (navigation-keymap.ts getCellSelectionArrowAction: Ctrl/Cmd 만 크기 조절, 나머지는 칸 이동. table-resize-updates.ts 에 buildBoundaryResizeUpdates 없음)
 
 // 표 끌기 되돌리기가 거리를 반대로 끄는 방식이라 제자리로 오지 않던 것, 글자처럼 취급 표 끌기의 남은 거리 넘기기(patches/table-move-undo.ts)
 {
@@ -288,6 +300,8 @@ for (const [file, patch] of [['input-handler-table.ts', 'move-drop-table.ts'], [
 // 표 첫 칸, 마지막 칸에서 좌우 화살표로 표 바로 앞뒤로 나가고 들어오기와 표 앞뒤 캐럿 그리기(table-arrow-edge.ts)
 for (const [id, rel] of [['wrap-text-labels', 'ui/picture-props-dialog.ts'], ['wrap-text-flow', 'ui/picture-props-dialog.ts'], ['wrap-move-sign', 'engine/input-handler-picture.ts'],
   ['page-view-cmd', 'command/commands/view.ts'], ['page-view-buttons', 'main.ts'], ['table-arrow-edge', 'engine/cursor.ts'],
+  // rhwp v0.9.3: 쪽 보기 기본값을 종전처럼 「자동」으로(page-view-default), 원본 「여백 메모」 칸은 기본으로 숨김(memo-margin-off, 우리 메모 패널을 쓴다)
+  ['page-view-default', 'core/user-settings.ts'], ['memo-margin-off', 'ui/memo-margin.ts'],
   // 본문에서 끌다 표를 만나면 칸 안으로 들어가지 않고 표를 글자 하나처럼 통째로 넣고 뺀다(사용자 보고 2026-10-18)
   ['drag-skip-table', 'engine/input-handler.ts'],
   // 에디터 서버가 읽은 설치 글꼴을 로컬 글꼴로(host-fonts), 처음 고르는 글꼴은 폭 표를 받아 등록한 뒤 적용(font-metrics-on-pick)
@@ -326,17 +340,8 @@ for (const [id, rel] of [['wrap-text-labels', 'ui/picture-props-dialog.ts'], ['w
   }
   fs.writeFileSync(f, src);
 }
-// 여러 쪽 보기에서 개체 선택 상자, 칸 선택, 표 크기 조절선이 화면 가운데로 가던 것(사용자 보고 2026-10-03).
-// 세 렌더러가 쪽 왼쪽을 한 쪽 보기 식 (창 너비 − 쪽 너비) / 2 로 셈했다 — 캐럿처럼 쪽 배치 좌표(getPageLeftResolved)를 쓴다
-for (const [rel, count] of [['engine/table-object-renderer.ts', 5], ['engine/cell-selection-renderer.ts', 2], ['engine/table-resize-renderer.ts', 2]]) {
-  const f = path.join(STUDIO, 'src', ...rel.split('/'));
-  const src = fs.readFileSync(f, 'utf8');
-  if (src.includes('[claude-hwpx grid-page-left]')) continue;
-  const re = /const (\w+) = this\.virtualScroll\.getPageWidth\(([\w.]+)\);\r?\n\s*const (\w+) = \(contentWidth - \1\) \/ 2;/g;
-  const n = (src.match(re) || []).length;
-  if (n !== count) throw new Error(`${rel} 에서 패치 자리(grid-page-left)가 ${count}개가 아니라 ${n}개다`);
-  fs.writeFileSync(f, src.replace(re, 'const $3 = this.virtualScroll.getPageLeftResolved($2, contentWidth); // [claude-hwpx grid-page-left]'));
-}
+// [r093] grid-page-left 는 뺐다: v0.9.3 의 세 렌더러(table-object-renderer 5곳, cell-selection-renderer 2곳, table-resize-renderer 2곳)가
+// 이미 getPageLeftResolved 를 쓴다
 {
   const f = path.join(STUDIO, 'src', 'styles', 'status-bar.css');
   const src = fs.readFileSync(f, 'utf8');
@@ -357,12 +362,15 @@ for (const [rel, count] of [['engine/table-object-renderer.ts', 5], ['engine/cel
 }
 
 // 표 속 표를 마우스로 고르거나 크기를 바꿀 수 없던 것(patches/nested-table-*.ts, 엔진 nested-table-*.rs).
-// 상류 devel #7214, #7442 를 v0.8.6 에 옮긴 것: 칸 경로를 캐시, 테두리 클릭, 끌기, 키보드 조절까지 싣는다
-for (const [id, rel, tail] of [['nested-table-cache', 'engine/table-bbox-cache.ts'], ['nested-table-cursor', 'engine/cursor.ts'],
-  ['nested-table-handler', 'engine/input-handler.ts'], ['nested-table-mouse', 'engine/input-handler-mouse.ts'],
+// [r093] v0.9.3 이 #7189, #7214, #7442 를 제 코드로 갖고 있어 nested-table-cache, -cursor, -handler, -bridge, -table 은 뺐다
+// (table-bbox-cache.ts 의 path, tableIdentity, isSameNestedTablePath / cursor.ts enterTableObjectSelectionDirect 의 cellPath /
+// input-handler.ts isNestedTableBorderClick / wasm-bridge.ts getCellPropertiesByPath, resizeTableCellsByPath / input-handler-table.ts 의 ByPath 호출).
+// nested-table-mouse 는 원본에 없는 보완(안쪽 표 테두리를 바깥에서 다가갈 때 둘레를 찔러 보기)만 남겼다
+for (const [id, rel, tail] of [['nested-table-mouse', 'engine/input-handler-mouse.ts'],
   // 칸 안 그림: 그림 넣기와 파일 끌어 놓기를 칸 문단 안 글자처럼 취급으로, 글자처럼 취급 칸 그림 끌어 옮기기(cell-pic-*.ts)
   // 복구본과 latest.hwpx 를 워커에서 내보낸다(plugin/export-worker.ts, 주 스레드 멈춤 약 1초 → 약 30ms)
-  ['export-worker-bridge', 'core/wasm-bridge.ts'], ['export-worker-autosave', 'recovery/autosave-manager.ts'], ['export-worker-main', 'main.ts'], ['recovery-hwpx-format', 'recovery/recovery-format.ts'], ['nested-line-caret', 'engine/cursor.ts'], ['pic-esc-stay', 'engine/cursor.ts'], ['char-dialog-caret', 'command/commands/format.ts'], ['save-progress', 'command/commands/file.ts'],
+  // [r093] export-worker-autosave 는 뺐다: v0.9.3 의 AutosaveManager 가 비동기 exportBytes 를 받는다(autosave-manager.ts 35, 208~210줄)
+  ['export-worker-bridge', 'core/wasm-bridge.ts'], ['export-worker-main', 'main.ts'], ['recovery-hwpx-format', 'recovery/recovery-format.ts'], ['nested-line-caret', 'engine/cursor.ts'], ['pic-esc-stay', 'engine/cursor.ts'], ['char-dialog-caret', 'command/commands/format.ts'], ['save-progress', 'command/commands/file.ts'],
   ['cell-pic-place', 'engine/input-handler-table.ts'], ['cell-pic-drop', 'engine/input-handler.ts'], ['cell-pic-paste', 'engine/input-handler-keyboard.ts'],
   ['cell-pic-move', 'engine/input-handler-picture.ts', 'cell-pic-move-fn'], ['cell-pic-move-start', 'engine/input-handler-mouse.ts']]) {
   const f = path.join(STUDIO, 'src', ...rel.split('/'));
@@ -380,37 +388,7 @@ for (const [id, rel, tail] of [['nested-table-cache', 'engine/table-bbox-cache.t
   if (tail) src = src.replace(/\n*$/, '\n') + fs.readFileSync(path.join(HERE, 'patches', `${tail}.ts`), 'utf8').replace(/\r\n/g, '\n');
   fs.writeFileSync(f, src);
 }
-{
-  // 연결층: caret-axis-bridge 가 제 표식 뒤를 잘라 다시 붙이므로 그 뒤에 매번 확인해 붙인다
-  const f = path.join(STUDIO, 'src', 'core', 'wasm-bridge.ts');
-  const src = fs.readFileSync(f, 'utf8');
-  if (!src.includes('[claude-hwpx nested-table-bridge]')) {
-    fs.writeFileSync(f, src.replace(/\n*$/, '\n') + fs.readFileSync(path.join(HERE, 'patches', 'nested-table-bridge.ts'), 'utf8').replace(/\r\n/g, '\n'));
-  }
-}
-{
-  // 크기 조절(끌기, Ctrl/Alt+방향키)의 평면 호출을 경로 대응 함수(patches/nested-table-table.ts)로 바꾼다
-  const f = path.join(STUDIO, 'src', 'engine', 'input-handler-table.ts');
-  let src = fs.readFileSync(f, 'utf8');
-  if (!src.includes('[claude-hwpx nested-table-table]')) {
-    const edits = [
-      [/\b((?:this\.)?wasm)\.getCellProperties\(\s*((?:state\.)?tableRef|ctx)\.sec,\s*\2\.ppi,\s*\2\.ci,\s*/g, 'claudeCellProps($1, $2, ', 9],
-      [/\bthis\.wasm\.getTableCellBboxes\(ctx\.sec, ctx\.ppi, ctx\.ci\)/g, 'claudeTableBboxes(this.wasm, ctx)', 2],
-      [/\bwasm\.resizeTableCells\(ctx\.sec, ctx\.ppi, ctx\.ci, updates\)/g, 'claudeResizeCells(wasm, ctx, updates)', 2],
-      [/\bwasm\.resizeTableCells\(\s*state\.tableRef\.sec,\s*state\.tableRef\.ppi,\s*state\.tableRef\.ci,\s*updates,?\s*\)/g, 'claudeResizeCells(wasm, state.tableRef, updates)', 1],
-      [/(function selectTableObjectFromResize\(this: any, tableRef: \{ sec: number; ppi: number; ci: number)( \}\): void \{[\s\S]*?this\.cursor\.enterTableObjectSelectionDirect\(tableRef\.sec, tableRef\.ppi, tableRef\.ci)\)/g,
-        '$1; path?: any[]$2, claudeNestedPath(tableRef))', 1],
-    ];
-    for (const [re, to, n] of edits) {
-      const count = (src.match(re) ?? []).length;
-      if (count !== n) throw new Error(`input-handler-table.ts 에서 nested-table-table 자리 수가 다르다(${re}: ${count}, 기대 ${n})`);
-      src = src.replace(re, to);
-    }
-    fs.writeFileSync(f, src.replace(/\n*$/, '\n') + fs.readFileSync(path.join(HERE, 'patches', 'nested-table-table.ts'), 'utf8').replace(/\r\n/g, '\n'));
-  }
-}
 // 칸 여러 열(행)을 고르고 끝 테두리를 끌면 고른 열(행)이 크기 비율대로 함께 바뀐다(patches/cell-drag-proportional.ts).
-// 위 nested-table-table 의 claudeCellProps, claudeNestedPath 를 쓰므로 그 뒤에 넣는다
 {
   const f = path.join(STUDIO, 'src', 'engine', 'input-handler-table.ts');
   let src = fs.readFileSync(f, 'utf8');
@@ -445,6 +423,9 @@ const nodeBin = (rel, ...args) => exec(process.execPath, [path.join(STUDIO, 'nod
 nodeBin('typescript/bin/tsc');
 // vite 가 outDir 를 비울 때도 같은 크래시가 난다. 미리 지워 둔다.
 rmrf(path.join(STUDIO, 'dist'));
+// rhwp v0.9.3 의 화면 안 AI 도우미(@anthropic-ai/sdk)는 넣지 않는다. 이 에디터는 터미널 Claude 가 플러그인으로 고치는 구조라
+// 화면 안 도우미가 필요 없고 외부 API 를 부르는 길을 두지 않는다(vite.config.ts 가 이 값을 보고 AI 청크를 통째로 뺀다)
+process.env.RHWP_WITHOUT_AI = '1';
 nodeBin('vite/bin/vite.js', 'build', '--base=/studio/');
 
 // 5. 산출물 배치
@@ -460,7 +441,8 @@ for (const f of ['rhwp.js', 'rhwp_bg.wasm']) fs.copyFileSync(path.join(pkgDir, f
 
 const sdk = path.join(HERE, 'sdk');
 fs.mkdirSync(sdk, { recursive: true });
-for (const f of ['index.js', 'transport.js', 'document-agent-contract.js']) {
+// v0.9.3 의 index.js, transport.js 는 password-save-contract.js 도 부른다
+for (const f of ['index.js', 'transport.js', 'document-agent-contract.js', 'password-save-contract.js']) {
   fs.copyFileSync(path.join(RHWP, 'npm', 'editor', f), path.join(sdk, f));
 }
 // 엔진 패치를 넣어 빌드했을 때만 원본 지문을 남긴다(release.mjs 가 이것을 보고 올린다. npm 원본 WASM 묶음은 올리지 않는다)

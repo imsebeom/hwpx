@@ -712,11 +712,18 @@ export function createClaudePlugin(getInputHandler) {
         run(ops) {
           const list = Array.isArray(ops) ? ops : [ops];
           if (!list.some(mutating)) return host.read((doc) => list.map((op, i) => step(doc, op, i)));
-          return host.transaction(`claude:run(${list.length})`, (tx) => {
-            tx.deferPagination();
-            const doc = tx.doc();
-            return list.map((op, i) => step(doc, op, i));
-          });
+          try {
+            return host.transaction(`claude:run(${list.length})`, (tx) => {
+              tx.deferPagination();
+              const doc = tx.doc();
+              return list.map((op, i) => step(doc, op, i));
+            });
+          } catch (e) {
+            // rhwp v0.9.3 은 트랜잭션 실패를 StudioCommandError(「Studio 편집 명령을 완료하지 못했습니다」)로 싸고 원인을 cause 에 둔다.
+            // 어느 op 가 왜 실패했는지가 cli 까지 가도록 원인을 다시 던진다(되돌리기는 이미 끝났다)
+            const cause = (e as any)?.cause;
+            throw cause?.code === 'OP_FAILED' ? cause : e;
+          }
         },
 
         mutations: () => mutations,

@@ -61,7 +61,7 @@ for (const repo of REPOS) {
 }
 
 const manifest = {
-  sourceHash: hash, sha256, tag, asset, rhwp: '0.8.6', builtAt: new Date().toISOString(),
+  sourceHash: hash, sha256, tag, asset, rhwp: '0.9.3', builtAt: new Date().toISOString(),
   urls: REPOS.map((repo) => `https://github.com/${repo}/releases/download/${tag}/${asset}`),
 };
 fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n');

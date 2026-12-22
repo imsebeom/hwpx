@@ -30,22 +30,27 @@ export function updatePictureMoveDrag(this: any, e: MouseEvent): void {
     return;
   }
 // ==== next ====
-export function finishPictureMoveDrag(this: any): void {
-  if (this.pictureMoveState) {
+export function cancelPictureMoveDrag(this: any): void {
+  this.isPictureMoveDragging = false;
 // ==== replace ====
-export function finishPictureMoveDrag(this: any): void {
-  // [claude-hwpx move-drop-line] 흐름 그림은 놓을 때 그 문단 자리로 옮긴다(되돌리기 한 번)
-  if (this.pictureMoveState?.claudeFlow) {
-    clearDropLine(this);
-    const s = this.pictureMoveState;
-    if (s.claudeDrop) {
-      const moved = applyDrop(this, s.ref.sec, s.ref.ppi, s.ref.ci, s.claudeDrop.dst);
+export function cancelPictureMoveDrag(this: any): void {
+  clearDropLine(this); // [claude-hwpx move-drop-line] 끌기가 끝나거나 취소되면 푸른 선을 지운다
+  this.isPictureMoveDragging = false;
+// ==== next ====
+  updatePictureMoveDrag.call(this, e);
+  cancelPictureMoveDrag.call(this);
+// ==== replace ====
+  updatePictureMoveDrag.call(this, e);
+  cancelPictureMoveDrag.call(this);
+  // [claude-hwpx move-drop-line] 흐름 그림은 놓을 때 그 문단 자리로 옮긴다(되돌리기 한 번).
+  // v0.9.3 은 끄는 동안 문서를 바꾸지 않고 놓을 때 한 번 적용한다. 놓은 좌표의 자리는 바로 위 updatePictureMoveDrag 가 다시 잰다
+  if (state.claudeFlow) {
+    if (state.claudeDrop) {
+      const moved = applyDrop(this, state.ref.sec, state.ref.ppi, state.ref.ci, state.claudeDrop.dst);
       if (moved) {
-        this.cursor.enterPictureObjectSelectionDirect?.(s.ref.sec, moved.ppi, moved.ci, 'image');
+        this.cursor.enterPictureObjectSelectionDirect?.(state.ref.sec, moved.ppi, moved.ci, 'image');
         this.renderPictureObjectSelection?.();
       }
     }
-    s.totalDeltaH = 0;
-    s.totalDeltaV = 0;
+    return;
   }
-  if (this.pictureMoveState) {

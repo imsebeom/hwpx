@@ -1,7 +1,7 @@
 // ==== find ====
   {
     id: 'view:zoom-fit-width',
-    label: '폭 맞춤',
+    label: t('command.view.zoomFitWidth.label'),
     shortcutLabel: 'Ctrl+G,W',
     execute(services) {
       applyZoomFit(services, 'fitWidth');
@@ -10,7 +10,7 @@
 // ==== replace ====
   {
     id: 'view:zoom-fit-width',
-    label: '폭 맞춤',
+    label: t('command.view.zoomFitWidth.label'),
     shortcutLabel: 'Ctrl+G,W',
     execute(services) {
       applyZoomFit(services, 'fitWidth');

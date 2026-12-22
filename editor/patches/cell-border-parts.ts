@@ -39,15 +39,15 @@
     this.switchTab(0);
 // ==== next ====
     const presets = [
-      { label: '모두', dirs: [0, 1, 2, 3] },
-      { label: '바깥쪽', dirs: [0, 1, 2, 3] },
-      { label: '안쪽', dirs: [] as number[] },
+      { label: i18nText('dialog.cellBorderBg.buildBorderTab.label.xf7473b'), dirs: [0, 1, 2, 3] },
+      { label: i18nText('dialog.cellBorderBg.buildBorderTab.label.x634f07'), dirs: [0, 1, 2, 3] },
+      { label: i18nText('dialog.cellBorderBg.buildBorderTab.label.x8eb06a'), dirs: [] as number[] },
     ];
 // ==== replace ====
     const presets = [
-      { label: '모두', dirs: [0, 1, 2, 3, 4, 5] },
-      { label: '바깥쪽', dirs: [0, 1, 2, 3] },
-      { label: '안쪽', dirs: [4, 5] },
+      { label: i18nText('dialog.cellBorderBg.buildBorderTab.label.xf7473b'), dirs: [0, 1, 2, 3, 4, 5] },
+      { label: i18nText('dialog.cellBorderBg.buildBorderTab.label.x634f07'), dirs: [0, 1, 2, 3] },
+      { label: i18nText('dialog.cellBorderBg.buildBorderTab.label.x8eb06a'), dirs: [4, 5] },
     ];
 // ==== next ====
     previewWrap.appendChild(mkDirBtn('O', 'tcp-dir-all', 4));
@@ -72,17 +72,20 @@
     previewWrap.appendChild(innerBtn('│', '안쪽 세로선', 5));
 // ==== next ====
     if (dirIdx === 4) {
+      this.borderPaintSides.fill(true);
       this.borderEdits = [val, val, val, val];
     } else {
+      this.borderPaintSides[dirIdx] = true;
       this.borderEdits[dirIdx] = val;
     }
   }
 // ==== replace ====
-    // -1 은 여섯 부분 모두
+    // -1 은 여섯 부분 모두. 바깥 네 변은 v0.9.3 의 칠한 변 표지(borderPaintSides, 영역 적용이 쓴다)도 함께 세운다
     const dirs = dirIdx < 0 ? [0, 1, 2, 3, 4, 5] : [dirIdx];
     for (const d of dirs) {
       this.borderEdits[d] = { ...val };
       this.claudeTouched.add(d);
+      if (d < 4) this.borderPaintSides[d] = true;
     }
   }
 
@@ -116,7 +119,7 @@
     this.updateBorderPreview();
 // ==== next ====
       if (scope === 'all') {
-        const dims = this.wasm.getTableDimensions(sec, ppi, ci);
+        const dims = getDims();
         const all = Array.from({ length: dims.cellCount }, (_, i) => i);
         return { kind: 'cells', cellIdxes: all };
       }
@@ -128,7 +131,7 @@
     };
 // ==== replace ====
       if (scope === 'all') {
-        const dims = this.wasm.getTableDimensions(sec, ppi, ci);
+        const dims = getDims();
         const all = Array.from({ length: dims.cellCount }, (_, i) => i);
         return claudePerCell(all, { startRow: 0, startCol: 0, endRow: Math.max(0, dims.rowCount - 1), endCol: Math.max(0, dims.colCount - 1) });
       }
@@ -139,44 +142,50 @@
       return claudePerCell([this.cellIdx], null);
     };
 // ==== next ====
-      this.wasm.runInBatch(() => {
         for (const cellIdx of t.cellIdxes) {
-          this.wasm.setCellProperties(sec, ppi, ci, cellIdx, newProps as Partial<CellProperties>);
+          if (isNested) {
+            this.wasm.setCellPropertiesByPath(sec, ppi, cellPath!, cellIdx, newProps as Partial<CellProperties>);
+          } else {
+            this.wasm.setCellProperties(sec, ppi, ci, cellIdx, newProps as Partial<CellProperties>);
+          }
         }
-      });
 // ==== replace ====
-      this.wasm.runInBatch(() => {
         for (const [k, cellIdx] of t.cellIdxes.entries()) {
-          this.wasm.setCellProperties(sec, ppi, ci, cellIdx, (t.propsByCell?.[k] ?? newProps) as Partial<CellProperties>);
+          const cellProps = (t.propsByCell?.[k] ?? newProps) as Partial<CellProperties>;
+          if (isNested) {
+            this.wasm.setCellPropertiesByPath(sec, ppi, cellPath!, cellIdx, cellProps);
+          } else {
+            this.wasm.setCellProperties(sec, ppi, ci, cellIdx, cellProps);
+          }
         }
-      });
 // ==== next ====
     // [#5959] 적용 대상을 데이터로 고정한다 — 커맨드 execute 가 다시 읽지 않는다.
     const buildTargets = (): CellBorderFillTarget => {
 // ==== replace ====
-    // 각 셀마다 적용: 칸마다 네 변이 범위의 바깥 변인지 안쪽 가로, 세로선인지 가려 사용자가 바꾼 부분만 그 칸 자신의 값 위에 덮는다.
-    // 테두리 변경은 엔진이 borderLeft 키로 알아보므로 네 변은 늘 보내고(안 바꾼 변은 제 값), 배경과 대각선은 그 탭을 건드렸을 때만 보낸다
+    // 각 셀마다 적용: 칸마다 네 변이 범위의 바깥 변인지 안쪽 가로, 세로선인지 가려 사용자가 바꾼 부분만 싣는다.
+    // v0.9.3 엔진은 실린 키만 바꾸므로(안 실린 변, 배경, 대각선은 칸마다 제 값 그대로) 칸 자신의 값을 미리 읽어 채우지 않는다.
+    // 배경과 대각선은 그 탭을 건드렸을 때만 싣는다
     const claudePerCell = (cellIdxes: number[], range: CellRange | null): CellBorderFillTarget => {
-      const bboxes = new Map<number, CellBbox>();
-      for (const b of this.wasm.getTableCellBboxes(sec, ppi, ci)) if (!bboxes.has(b.cellIdx)) bboxes.set(b.cellIdx, b);
+      const boxes = new Map<number, CellInfo>();
+      if (isNested) {
+        readTableCellInfosByPath(this.wasm, sec, ppi, cellPath!).forEach((c, i) => boxes.set(i, c));
+      } else {
+        for (const b of this.wasm.getTableCellBboxes(sec, ppi, ci)) if (!boxes.has(b.cellIdx)) boxes.set(b.cellIdx, b);
+      }
       const sides = ['borderLeft', 'borderRight', 'borderTop', 'borderBottom'] as const;
       const fillKeys = ['fillType', 'fillColor', 'patternColor', 'patternType'];
       const diagKeys = ['diagonalLine', 'diagonalSlash', 'diagonalBackSlash', 'diagonalWidth', 'diagonalColor', 'centerLine'];
       const propsByCell = cellIdxes.map((cellIdx) => {
-        const own = this.wasm.getCellOwnProperties(sec, ppi, ci, cellIdx);
-        const b = bboxes.get(cellIdx);
+        const b = boxes.get(cellIdx);
         const endRow = b ? b.row + Math.max(1, b.rowSpan) - 1 : 0;
         const endCol = b ? b.col + Math.max(1, b.colSpan) - 1 : 0;
         const roles = b && range
           ? [b.col <= range.startCol ? 0 : 5, endCol >= range.endCol ? 1 : 5, b.row <= range.startRow ? 2 : 4, endRow >= range.endRow ? 3 : 4]
           : [0, 1, 2, 3];
-        const p: Record<string, unknown> = { borderFillId: own.borderFillId ?? 0 };
-        sides.forEach((key, i) => {
-          const o = own[key];
-          p[key] = this.claudeTouched.has(roles[i])
-            ? this.borderEdits[roles[i]]
-            : o ? { type: o.type, width: o.width, color: o.color } : this.borderEdits[i];
-        });
+        const p: Record<string, unknown> = {};
+        const painted = roles.map((role) => this.claudeTouched.has(role));
+        sides.forEach((key, i) => { if (painted[i]) p[key] = this.borderEdits[roles[i]]; });
+        if (painted.some(Boolean)) p.borderPaintSides = painted;
         if (this.claudeBgTouched) for (const key of fillKeys) if (key in newProps) p[key] = newProps[key];
         if (this.claudeDiagTouched) for (const key of diagKeys) p[key] = newProps[key];
         return p;
@@ -194,7 +203,7 @@
       if (this.applyMode === 'asOne' && !this.claudeBgTouched && !this.claudeDiagTouched) {
         this.claudeTouched.delete(4);
         this.claudeTouched.delete(5);
-        const dims = this.wasm.getTableDimensions(sec, ppi, ci);
+        const dims = getDims();
         const range = scope === 'all' || !this.selectionRange
           ? { startRow: 0, startCol: 0, endRow: Math.max(0, dims.rowCount - 1), endCol: Math.max(0, dims.colCount - 1) }
           : this.selectionRange;

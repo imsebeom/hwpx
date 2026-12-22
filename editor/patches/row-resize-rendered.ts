@@ -20,7 +20,10 @@
         // 합친 칸도 걸친 고른 행 수만큼 바꾼다 — 빼면 고른 행들의 합이 합친 칸 높이에 묶여 한 행이 줄 때 다른 행이 늘었다
         const overlap = Math.max(0, Math.min(b.row + b.rowSpan - 1, range.endRow) - Math.max(b.row, range.startRow) + 1);
         if (overlap <= 0) continue;
-        const declared = this.wasm.getCellProperties(ctx.sec, ctx.ppi, ctx.ci, b.cellIdx).height;
+        // 표 속 표는 칸 경로로 묻는다(v0.9.3 의 applyKeyboardResize 가 만든 nestedPathJson)
+        const declared = (nestedPathJson
+          ? this.wasm.getCellPropertiesByPath(ctx.sec, ctx.ppi, nestedPathJson, b.cellIdx)
+          : this.wasm.getCellProperties(ctx.sec, ctx.ppi, ctx.ci, b.cellIdx)).height;
         const d = Math.round(b.h * 75) + step * overlap - declared;
         if (d !== 0) out.push({ cellIdx: b.cellIdx, heightDelta: d });
       }

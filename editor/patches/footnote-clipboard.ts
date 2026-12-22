@@ -27,8 +27,8 @@ DeleteTextInFootnoteCommand, MergeParagraphInFootnoteCommand, InsertTextInFootno
       else this.cursor.clearSelection();
       this.cursor.moveToParagraphEdgeInFn(e.key === 'Home' ? -1 : 1);
 // ==== next ====
-export function onCopy(this: any, e: ClipboardEvent): void {
-  if (!this.active) return;
+export function onCopy(this: any, e: ClipboardEvent): boolean {
+  if (!this.active) return false;
 // ==== replace ====
 // [claude-hwpx footnote-clipboard] 각주 편집 중 복사, 잘라내기, 붙여넣기(사용자 보고 2026-10-18: 각주에 캐럿이 있으면 Ctrl+C, V 가
 // 먹지 않았다). 복사는 본문 선택(anchor)만 보고 아무것도 하지 않았고, 붙여넣기는 본문 좌표로 들어갔다. 각주 안은 평문으로 주고받는다
@@ -96,26 +96,25 @@ function claudeFnInsertText(this: any, text: string): void {
   this.afterEdit();
 }
 
-export function onCopy(this: any, e: ClipboardEvent): void {
-  if (!this.active) return;
+export function onCopy(this: any, e: ClipboardEvent): boolean {
+  if (!this.active) return false;
   if (this.cursor.isInFootnote()) {
     const t = claudeFnSelectedText.call(this);
     if (t) {
       e.preventDefault();
       e.clipboardData?.setData('text/plain', t);
     }
-    return;
+    return false; // v0.9.3 의 반환값은 「본문 선택을 복사했다」(잘라내기가 본문 선택을 지운다) — 각주는 아래 onCut 이 따로 지운다
   }
 // ==== next ====
-export function onCut(this: any, e: ClipboardEvent): void {
-  if (!this.active) return;
   if (this.isFormMode?.()) {
     e.preventDefault();
     return;
   }
+
+  if (this.cursor.isInHeaderFooter() && this.getNonEmptyHeaderFooterSelection()) {
+    if (copyHeaderFooterSelection.call(this, e)) this.deleteSelection();
 // ==== replace ====
-export function onCut(this: any, e: ClipboardEvent): void {
-  if (!this.active) return;
   if (this.isFormMode?.()) {
     e.preventDefault();
     return;
@@ -130,6 +129,9 @@ export function onCut(this: any, e: ClipboardEvent): void {
     }
     return;
   }
+
+  if (this.cursor.isInHeaderFooter() && this.getNonEmptyHeaderFooterSelection()) {
+    if (copyHeaderFooterSelection.call(this, e)) this.deleteSelection();
 // ==== next ====
         operationType: 'pastePlainTextInHeaderFooter',
         allowCollapsed: true,

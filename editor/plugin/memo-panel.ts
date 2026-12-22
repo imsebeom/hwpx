@@ -178,7 +178,8 @@ export function installMemoPanel(host, getInputHandler) {
   };
 
   const readRaw = () => {
-    try { return host.read((doc) => (typeof doc.getMemoList === 'function' ? JSON.parse(doc.getMemoList()) : [])); } catch { return []; }
+    // rhwp v0.9.3 은 원본이 다른 꼴의 getMemoList 를 넣어 우리 것은 claudeGetMemoList 로 이름이 바뀌었다(없으면 옛 엔진의 getMemoList)
+    try { return host.read((doc) => (typeof doc.claudeGetMemoList === 'function' ? JSON.parse(doc.claudeGetMemoList()) : typeof doc.getMemoList === 'function' ? JSON.parse(doc.getMemoList()) : [])); } catch { return []; }
   };
   /** 칸 경로(마지막 칸의 문단을 para 로). 스튜디오 커서와 경로 API 가 쓰는 꼴이다 */
   const cellPath = (m, para) => m.path.map((h, k) => ({ controlIndex: h.controlIndex, cellIndex: h.cellIndex, cellParaIndex: k === m.path.length - 1 ? para : h.cellParaIndex }));

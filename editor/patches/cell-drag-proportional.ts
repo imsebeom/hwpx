@@ -1,13 +1,11 @@
 // ==== find ====
   const range = inCellSel ? this.cursor.getSelectedCellRange() : null;
 
-  if (state.singleCellTarget) {
+  if (state.edge.type === 'col' && inCellSel && range) {
 // ==== replace ====
   const range = inCellSel ? this.cursor.getSelectedCellRange() : null;
   // [claude-hwpx cell-drag-proportional] 칸 여러 열(행)을 고르고 고른 범위 끝 테두리를 끌면 고른 열(행)이 지금 크기 비율대로 함께 바뀐다(한/글)
-  const claudeProportional = !state.singleCellTarget && range
-    ? claudeProportionalDragUpdates(this, state, range, deltaHwpUnit)
-    : null;
+  const claudeProportional = range ? claudeProportionalDragUpdates(this, state, range, deltaHwpUnit) : null;
 
   if (claudeProportional) {
     if (claudeProportional.length === 0) {
@@ -15,19 +13,19 @@
       return;
     }
     updates = claudeProportional;
-  } else if (state.singleCellTarget) {
+  } else if (state.edge.type === 'col' && inCellSel && range) {
 // ==== next ====
-    shiftResize: shouldResizeSingleCell,
+    maxResizePos: resizeBounds.max,
   };
 
   // mouseup 리스너 등록 (document 레벨)
 // ==== replace ====
-    shiftResize: shouldResizeSingleCell,
+    maxResizePos: resizeBounds.max,
   };
   // [claude-hwpx cell-drag-proportional] 비례 끌기면 끝 열(행) 하나와 이웃의 한도로 끌 범위를 막지 않는다. 줄일 때는 고른 열(행)
   // 모두가 나눠 줄고, 행은 아래 이웃을 줄이지 않는다. 최소 크기는 놓을 때 claudeProportionalDragUpdates 가 지킨다
   const claudeRange = this.cursor.isInCellSelectionMode() ? this.cursor.getSelectedCellRange() : null;
-  if (claudeRange && !singleCellTarget
+  if (claudeRange
       && claudeProportionalDragUpdates(this, this.resizeDragState, claudeRange, 1) !== null) {
     this.resizeDragState.minResizePos = -Infinity;
     if (edge.type === 'row') this.resizeDragState.maxResizePos = Infinity;
@@ -66,7 +64,7 @@ function claudeProportionalDragUpdates(self: any, state: any, range: any, delta:
   const ends = (state.pageBboxes as CellBbox[]).filter(b => cellOverlapsSelectionRange(b, range) && hi(b) === s1);
   if (!ends.some(b => Math.abs((isCol ? b.x + b.w : b.y + b.h) - state.borderOriginalPos) <= 1)) return null;
   // 행: 여러 쪽에 걸친 표는 행 높이를 쪽 조각으로만 알고, 표 속 표는 표 높이 다시 재기를 받지 않는다 — 종전 처리
-  if (!isCol && (new Set(cells.map(b => b.pageIndex)).size > 1 || claudeNestedPath(state.tableRef))) return null;
+  if (!isCol && (new Set(cells.map(b => b.pageIndex)).size > 1 || (state.tableRef.path?.length ?? 0) > 1)) return null;
   // 열은 고른 행에 걸친 칸만 바꾼다
   const cross = (b: CellBbox) => !isCol || (b.row <= range.endRow && b.row + b.rowSpan - 1 >= range.startRow);
 
@@ -108,7 +106,7 @@ function claudeProportionalDragUpdates(self: any, state: any, range: any, delta:
     if (isCol) {
       out.push({ cellIdx: b.cellIdx, widthDelta: cd });
     } else {
-      const declared = claudeCellProps(self.wasm, state.tableRef, b.cellIdx).height;
+      const declared = self.wasm.getCellProperties(state.tableRef.sec, state.tableRef.ppi, state.tableRef.ci, b.cellIdx).height;
       const want = Math.max(MIN, Math.round(b.h * 75) + cd);
       if (want !== declared) out.push({ cellIdx: b.cellIdx, heightDelta: want - declared });
     }

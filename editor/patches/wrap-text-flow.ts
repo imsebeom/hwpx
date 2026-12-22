@@ -1,14 +1,15 @@
 // ==== find ====
     this.bodyPosSelect = this.selectEl([
-      ['Both', '양쪽'], ['Left', '왼쪽'], ['Right', '오른쪽'],
-      ['Larger', '큰 쪽'], ['Smaller', '작은 쪽'],
+      ['Both', i18nText('dialog.pictureProps.selectEl.label')], ['Left', i18nText('dialog.pictureProps.selectEl.label.x8d60c4')], ['Right', i18nText('dialog.pictureProps.selectEl.label.x19b0fb')],
+      ['Larger', i18nText('dialog.pictureProps.selectEl.label.x59769c')], ['Smaller', i18nText('dialog.pictureProps.buildBasicPanel.label.x24be6e')],
     ]);
     this.bodyPosSelect.disabled = true;
 // ==== replace ====
     // [claude-hwpx wrap-text-flow] 본문 위치를 고를 수 있게 한다(HWPX textFlow 네 값, 「작은 쪽」은 없는 값이라 뺐다).
-    // 어울림 그림일 때만 켠다 — 엔진 패치 wrap-text-flow-props 가 textFlow 를 주고받는다
+    // 어울림 그림일 때만 켠다 — 엔진의 그림 속성이 textFlow 를 주고받는다
     this.bodyPosSelect = this.selectEl([
-      ['BothSides', '양쪽'], ['LeftOnly', '왼쪽'], ['RightOnly', '오른쪽'], ['LargestOnly', '큰 쪽'],
+      ['BothSides', i18nText('dialog.pictureProps.selectEl.label')], ['LeftOnly', i18nText('dialog.pictureProps.selectEl.label.x8d60c4')],
+      ['RightOnly', i18nText('dialog.pictureProps.selectEl.label.x19b0fb')], ['LargestOnly', i18nText('dialog.pictureProps.selectEl.label.x59769c')],
     ]);
     this.bodyPosSelect.disabled = true;
 // ==== next ====
