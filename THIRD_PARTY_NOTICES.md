@@ -13,7 +13,7 @@
 
 ### 에디터 모드에서의 사용 (2026-09-25)
 
-`editor/` 의 에디터 모드는 rhwp v0.8.6 의 rhwp-studio 와 WASM 엔진을 그대로 쓴다.
+`editor/` 의 에디터 모드는 rhwp v0.9.3 의 rhwp-studio 와 WASM 엔진을 바탕으로 쓴다(조판은 `editor/engine/engine.patch` 로 바꾼다).
 
 - `editor/setup.mjs` 가 태그 판 저장소를 받아 사용자의 PC 에서 빌드한다. 빌드 산출물
   (`editor/studio-dist/`, `editor/sdk/`, `editor/.build/`)은 저장소에 넣지 않는다.

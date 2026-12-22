@@ -15,7 +15,7 @@ HWPX(한컴오피스 한글 개방형 문서) 생성, 편집, 병합을 위한 C
 |------|-----------------|----------|------------------|
 | 기반 fork | [jkf87/hwpx-skill](https://github.com/jkf87/hwpx-skill) | 원본 라이선스 | 최초 기반. ZIP-level 치환 워크플로우, 템플릿 구조, 기본 빌드 패턴 |
 | 알고리즘 포팅 | [edwardkim/rhwp](https://github.com/edwardkim/rhwp) | MIT (© 2025-2026 Edward Kim) | 표 계산식 엔진, 네임스페이스 헬퍼, UTF-16 오프셋, zip bomb 방어, 필드 API 포팅 (2026-04-18) |
-| 에디터 엔진 | [edwardkim/rhwp](https://github.com/edwardkim/rhwp) v0.8.6 (rhwp-studio + WASM) | MIT (© 2025-2026 Edward Kim) | 에디터 모드의 화면과 조판 엔진. `editor/setup.mjs` 가 태그 판을 받아 로컬에서 빌드하며 저장소에는 넣지 않는다. 조판 엔진의 변경은 v0.8.6 대비 차분 하나 `editor/engine/engine.patch` 로 둔다(2026-12-20, 그 전에는 `editor/patches/*.rs` 조각 400여 개). 화면 쪽 변경은 `editor/patches/*.ts` (2026-09-25) |
+| 에디터 엔진 | [edwardkim/rhwp](https://github.com/edwardkim/rhwp) v0.9.3 (rhwp-studio + WASM) | MIT (© 2025-2026 Edward Kim) | 에디터 모드의 화면과 조판 엔진. `editor/setup.mjs` 가 태그 판을 받아 로컬에서 빌드하며 저장소에는 넣지 않는다. 조판 엔진의 변경은 v0.8.6 대비 차분 하나 `editor/engine/engine.patch` 로 둔다(2026-12-20, 그 전에는 `editor/patches/*.rs` 조각 400여 개). 화면 쪽 변경은 `editor/patches/*.ts` (2026-09-25) |
 | 결함 제보 참고 | [pblsketch/openoffice](https://github.com/pblsketch/openoffice) (이음오피스) | Apache-2.0 | 같은 rhwp 엔진에 얹은 패치 0009(셀 영역 배경이 병합 칸에서 끊김)를 보고 우리 엔진에서도 같은 결함을 찾았다. 코드는 가져오지 않았고 한/글 사본 실험으로 규칙을 다시 확인해 `cellzone-span` 패치로 고쳤다 (2026-10-22) |
 | 편집 도구 | 형제 프로젝트 hwpx에디터기반AI | 자체 | `editor/plugin/lib/` 편집 도구 25종, 스냅샷 보호, 문서 개요, 행정문서 검수 (고치지 않고 복사, `SOURCE.md`) |
 | 앱 창 | [pywebview](https://github.com/r0x0r/pywebview) | BSD-3-Clause | 에디터 앱 창(WebView2). 한/글 단축키(Ctrl+N 계열)를 받기 위해 브라우저 탭 대신 쓴다 |
@@ -167,7 +167,7 @@ $E stop
 | 편집 개선 (10-07~21) | 표 속 표 끌어 옮기기, 칸 여러 열(행)을 고르고 끝 테두리를 끌면 크기 비율대로 조절, 칸 테두리를 바깥 네 변, 안쪽 가로, 안쪽 세로로 나눠 고치기, 표 마지막 칸 → 와 첫 칸 ← 로 표 밖 드나들기. 각주: 표 칸 안 각주, 「각주」 스타일 새 각주, 각주 안 글자 모양(Ctrl+B, I, U), 복사 붙여넣기, 범위 지우기, 번호 다시 매기기, 찾아 바꾸기가 각주와 미주 안 글까지. 메모: 오른쪽 클릭 새 메모(한/글 형식), 메모 카드를 걸린 글 높이에. 오른쪽 클릭 메뉴(지우기, 스타일, 글머리표, 하이퍼링크), 글꼴 목록에 이 PC 설치 글꼴, 그림 넣기의 어울림 배치 |
 | 에디터 도구 | 셀 서식, 열 너비, 행 높이, 쪽 설정, 캡션, 정규식 치환, 행 복제, 쪽 번호, 미주, 수식, 칸 문단 지우기(`delete_cell_paragraphs`), 표 속 표 지우기. 빌더와 에디터 다리(`apply_ops`, `cli builder`, `start 원고.md`) |
 | 안전장치 | 떠 있는 문서의 다른 판을 `start` 로 다시 열지 않고 `run` 으로 고치게 막음, 포트를 정해 줄 때 다른 에디터의 포트면 멈춤, 오래된 인스턴스 폴더 자동 정리, WebView2 프로필 공용, 도구로 고친 뒤 높이와 쪽 계산을 새로 연 문서와 같게(편집 일관성 시험 `editor/tests/edit_consistency.mjs` 29종) |
-| 조판 엔진 | `editor/engine/engine.patch`(rhwp v0.8.6 대비 차분 하나, 만든 법과 검증은 `editor/engine/README.md`). 아래 「한/글 조판 맞추기」 참조. 글꼴 폭 표 도구 `editor/font-metrics.mjs` 는 한/글로 잰 폭 표가 `~/.claude/cache/hwpx-editor/metrics/` 에 있으면 먼저 쓰고, 없으면 저장소의 공개 `hft-metrics.json` 과 설치된 글꼴 파일로 잰다. 줄 배치 없는 글자처럼 취급 표 결함([#7419](https://github.com/edwardkim/rhwp/issues/7419))은 [PR #7433](https://github.com/edwardkim/rhwp/pull/7433) 으로 보냈다 |
+| 조판 엔진 | `editor/engine/engine.patch`(rhwp v0.9.3 대비 차분 하나, 만든 법과 검증은 `editor/engine/README.md`). 아래 「한/글 조판 맞추기」 참조. 글꼴 폭 표 도구 `editor/font-metrics.mjs` 는 한/글로 잰 폭 표가 `~/.claude/cache/hwpx-editor/metrics/` 에 있으면 먼저 쓰고, 없으면 저장소의 공개 `hft-metrics.json` 과 설치된 글꼴 파일로 잰다. 줄 배치 없는 글자처럼 취급 표 결함([#7419](https://github.com/edwardkim/rhwp/issues/7419))은 [PR #7433](https://github.com/edwardkim/rhwp/pull/7433) 으로 보냈다 |
 
 ### 한/글 조판 맞추기 (2026-10-17~)
 
