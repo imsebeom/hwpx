@@ -767,7 +767,11 @@ export function createClaudePlugin(getInputHandler) {
           const pos = ih && host.read((doc) => resolveTarget(doc, ref));
           if (!pos) return false;
           const { length, ...start } = pos;
-          if (start.parentParaIndex == null) return ih.focusBodyParagraph(start.sectionIndex, start.paragraphIndex, length);
+          // 길이는 스튜디오가 비교하는 값(각주, 글자처럼 취급 개체의 커서 자리 포함)으로 넘긴다. 글자 수로 넘기면 그런 문단에서 늘 거절된다
+          if (start.parentParaIndex == null) {
+            const caretLength = ih.wasm?.getParagraphLength?.(start.sectionIndex, start.paragraphIndex) ?? length;
+            return ih.focusBodyParagraph(start.sectionIndex, start.paragraphIndex, caretLength);
+          }
           ih.exitFootnoteModeForBodyNavigation();
           ih.cursor.clearSelection();
           ih.cursor.moveTo(start);
