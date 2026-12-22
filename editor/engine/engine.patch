@@ -28867,6 +28867,80 @@ index f07a1834..e72679ad 100644
  }
  
  /// 머리말/꼬리말 적용 범위
+diff --git a/src/model/identity.rs b/src/model/identity.rs
+index f4fb27fa..7af748f5 100644
+--- a/src/model/identity.rs
++++ b/src/model/identity.rs
+@@ -37,15 +37,24 @@ fn reserve_raw(used: &mut BTreeSet<u32>, slot: Option<&[u8]>) {
+ /// when they disagree: either may be observed by the corresponding serializer.
+ /// Unknown opaque payloads are not decoded here; this does not certify arbitrary
+ /// block cloning. No persisted counter can become stale after a direct IR edit.
++///
++/// 문단 머리 번호는 예약하지 않는다. HWPX 저장기는 `<hp:p id>` 를 저장할 때마다
++/// 차례 번호로 새로 적으므로, 그 값을 예약하면 같은 문서라도 저장본을 다시 연 쪽과
++/// 열어 둔 쪽의 예약 집합이 달라져 같은 편집이 다른 번호를 낸다(동시 편집에서 갈라짐).
++/// 문단 번호까지 겹치지 않아야 하는 복제 경로는 `used_instance_ids` 를 그대로 쓴다.
+ pub(crate) fn next_instance_id(document: &Document) -> Result<u32, HwpError> {
+     Allocator {
+-        used: used_instance_ids(document),
++        used: collect_ids(document_nodes(document), false, |_| {}),
+         next: 1,
+     }
+     .id()
+ }
+ 
+ pub(crate) fn used_instance_ids(document: &Document) -> BTreeSet<u32> {
++    collect_ids(document_nodes(document), true, |_| {})
++}
++
++fn document_nodes(document: &Document) -> Vec<Node<'_>> {
+     let mut pending = Vec::new();
+     for section in &document.sections {
+         pending.push(Node::Paragraphs(&section.paragraphs));
+@@ -53,11 +62,11 @@ pub(crate) fn used_instance_ids(document: &Document) -> BTreeSet<u32> {
+             pending.push(Node::Paragraphs(&master.paragraphs));
+         }
+     }
+-    collect_ids(pending, |_| {})
++    pending
+ }
+ 
+ pub(crate) fn paragraph_ids(paragraphs: &[Paragraph]) -> BTreeSet<u32> {
+-    collect_ids(vec![Node::Paragraphs(paragraphs)], |_| {})
++    collect_ids(vec![Node::Paragraphs(paragraphs)], true, |_| {})
+ }
+ 
+ pub(crate) fn has_unassigned_forms(section: &crate::model::document::Section) -> bool {
+@@ -66,7 +75,7 @@ pub(crate) fn has_unassigned_forms(section: &crate::model::document::Section) ->
+         pending.push(Node::Paragraphs(&master.paragraphs));
+     }
+     let mut found = false;
+-    collect_ids(pending, |form| {
++    collect_ids(pending, true, |form| {
+         found |= form.common.attr == 0 && form.common.instance_id == 0;
+     });
+     found
+@@ -74,6 +83,7 @@ pub(crate) fn has_unassigned_forms(section: &crate::model::document::Section) ->
+ 
+ fn collect_ids(
+     mut pending: Vec<Node<'_>>,
++    paragraph_header_ids: bool,
+     mut on_form: impl FnMut(&crate::model::control::FormObject),
+ ) -> BTreeSet<u32> {
+     let mut used = BTreeSet::new();
+@@ -82,7 +92,11 @@ fn collect_ids(
+         match node {
+             Node::Paragraphs(paragraphs) => {
+                 for paragraph in paragraphs {
+-                    if let Some(raw) = paragraph.raw_header_extra.get(6..10) {
++                    if let Some(raw) = paragraph
++                        .raw_header_extra
++                        .get(6..10)
++                        .filter(|_| paragraph_header_ids)
++                    {
+                         used.insert(u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]));
+                     }
+                     used.extend(paragraph.field_ranges.iter().map(|r| r.end_field_id));
 diff --git a/src/model/page.rs b/src/model/page.rs
 index 31182933..d1037ac5 100644
 --- a/src/model/page.rs
