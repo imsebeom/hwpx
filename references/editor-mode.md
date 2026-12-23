@@ -84,6 +84,7 @@ op 는 네 가지다. **먼저 `tool` 을 쓰고, 도구에 없는 일만 `doc` 
   - 표 바로 뒤 문단(`create_table`이 만드는 빈 문단)의 위 간격은 한/글에서도 거의 반영되지 않는다(16pt를 줘도 약 1px, 2026-12-24 한/글 PDF 실측). 표 아래를 띄우려면 그다음 문단에 준다
   - 표 번호는 캡션이 없는 표도 차지한다(표 셋 중 둘째, 셋째에만 캡션을 달면 「표 2」, 「표 3」. 한/글도 같다)
   - `run(ops, { quiet: true })`(플러그인 직접 호출): 실패해 되돌린 경우 사용자 화면의 「명령을 완료하지 못했습니다」 알림을 띄우지 않는다. 오류는 그대로 던진다. 사람이 화면을 보는 중에 API가 명령을 보내는 경우에 쓴다
+  - `pageSvg(page)`(플러그인 직접 호출, 쪽 번호는 1부터): `{ page, pages, svg }`. 조판된 쪽을 SVG로 돌려준다. `outline`으로는 알 수 없는 줄 꺾임과 쪽 넘김을 볼 때 쓴다. 터미널에서는 `run`에 `{"doc": "renderPageSvg", "a": [0]}`(0부터)을 줘도 같다
 - ⚠ **`{"run": "Undo"}`는 `null`만 돌려주고 되돌리지 않는다**(2026-10-07 실측, `format_text` 30pt 뒤). 되돌릴 때는 원래 값을 원본 hwpx의 `charPr height`(또는 `getCharPropertiesAt`)로 읽어 같은 도구로 다시 넣고, `getCharPropertiesAt`로 확인한다
 - 문서 요소: `set_header_footer`(글만), `add_footnote`, `set_field`(누름틀)
   - `add_footnote` 는 표 칸 안에도 단다(2026-10-19): `para` 대신 `table`(T1 형식), `row`, `col` 을 주고, `after` 를 생략하면 칸 끝. 새 각주는 문서에 각주가 있으면 그 모양을, 없으면 「각주」 스타일(보통 9pt)을 따른다(종전에는 커서 글자모양 10pt). 엔진 패치 `fn-insert-*`, wasm `insertFootnoteInCell` 이 돌려주는 `noteControlIdx` 는 각주 글 함수에 표를 담은 문단 번호와 함께 넘기는 가짜 컨트롤 번호다

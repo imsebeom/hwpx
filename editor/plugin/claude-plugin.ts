@@ -744,6 +744,13 @@ export function createClaudePlugin(getInputHandler) {
         registerFontMetrics: (metrics) => (typeof rhwpWasm.registerFontMetrics === 'function' ? rhwpWasm.registerFontMetrics(JSON.stringify(metrics)) : 0),
         tools: () => [...TOOLS, ...EXTRA_TOOLS],
         outline: (opts) => host.read((doc) => outline(doc, opts || {})),
+        /** 쪽 하나를 조판된 그대로 SVG 로 돌려준다(쪽 번호는 1부터). outline 으로는 알 수 없는 줄 꺾임, 쪽 넘김을 호출자가 볼 수 있게(2026-12-24) */
+        pageSvg: (page) => host.read((doc) => {
+          const pages = doc.pageCount();
+          const n = Number(page ?? 1);
+          if (!Number.isInteger(n) || n < 1 || n > pages) throw new Error(`page 는 1~${pages} 입니다.`);
+          return { page: n, pages, svg: doc.renderPageSvg(n - 1) };
+        }),
         model: () => host.read((doc) => modelOf(doc)),
         docType: () => host.read((doc) => detectDocType(doc)),
         slots: () => host.read((doc) => findSlots(doc)),
