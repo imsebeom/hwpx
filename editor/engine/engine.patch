@@ -15887,7 +15887,7 @@ index 5ee1ac8e..5288eac6 100644
  ///
  /// `path`의 마지막 `cellParaIndex`는 선택 시작점 값일 수 있으므로 현재 조회 중인
 diff --git a/src/document_core/queries/cursor_rect.rs b/src/document_core/queries/cursor_rect.rs
-index 1fe10a62..8eda64b3 100644
+index 1fe10a62..8cb4ef33 100644
 --- a/src/document_core/queries/cursor_rect.rs
 +++ b/src/document_core/queries/cursor_rect.rs
 @@ -4,116 +4,12 @@ use super::super::helpers::{
@@ -19552,24 +19552,31 @@ index 1fe10a62..8eda64b3 100644
                              char_count: effective_char_count(text_run),
                              char_positions: positions,
                              bbox_x: node.bbox.x,
-@@ -5788,14 +5452,13 @@ impl DocumentCore {
-                         return 0;
-                     }
-                 } else {
--                    // positions[0]은 run 시작(0)이라 i번째 경계 앞은 i - 1번째 글자 뒤다.
-                     let mid = (positions[i - 1] + px) / 2.0;
-                     if local_x < mid {
--                        return i - 1;
-+                        return i;
-                     }
-                 }
-             }
--            positions.len().saturating_sub(1)
-+            positions.len()
+@@ -5781,18 +5445,12 @@ impl DocumentCore {
          }
  
-         /// 표시 인덱스를 모델 인덱스로 옮긴다.
-@@ -5970,13 +5633,16 @@ impl DocumentCore {
+         // hitTest용 헬퍼: char_positions에서 x 좌표로 문자 오프셋 찾기
++        /// 누른 x 에 가장 가까운 캐럿 자리. positions 는 run 왼쪽 끝(0)부터 글자마다의 경계 x 다.
++        /// 앞 판은 글자 왼쪽 절반을 눌러도 그 글자 뒤 자리를 돌려줘 늘 한 글자 오른쪽이었다(각주 쪽과 같은 결함)
+         fn find_char_at_x_hf(positions: &[f64], local_x: f64) -> usize {
+-            for (i, &px) in positions.iter().enumerate() {
+-                if i == 0 {
+-                    if local_x < px / 2.0 {
+-                        return 0;
+-                    }
+-                } else {
+-                    // positions[0]은 run 시작(0)이라 i번째 경계 앞은 i - 1번째 글자 뒤다.
+-                    let mid = (positions[i - 1] + px) / 2.0;
+-                    if local_x < mid {
+-                        return i - 1;
+-                    }
++            for i in 1..positions.len() {
++                if local_x < (positions[i - 1] + positions[i]) / 2.0 {
++                    return i - 1;
+                 }
+             }
+             positions.len().saturating_sub(1)
+@@ -5970,13 +5628,16 @@ impl DocumentCore {
          end_hf_para_idx: usize,
          end_char_offset: usize,
      ) -> Result<String, HwpError> {
@@ -19590,7 +19597,7 @@ index 1fe10a62..8eda64b3 100644
  
          {
              let paragraphs = self.get_hf_paragraphs_ref(section_idx, is_header, apply_to)?;
-@@ -5988,7 +5654,7 @@ impl DocumentCore {
+@@ -5988,7 +5649,7 @@ impl DocumentCore {
                      paragraphs.len()
                  )));
              }
@@ -19599,7 +19606,7 @@ index 1fe10a62..8eda64b3 100644
              let start_len = navigable_text_len(&paragraphs[start_hf_para_idx]);
              let end_len = navigable_text_len(&paragraphs[end_hf_para_idx]);
              if start_char_offset > start_len || end_char_offset > end_len {
-@@ -5999,12 +5665,18 @@ impl DocumentCore {
+@@ -5999,12 +5660,18 @@ impl DocumentCore {
              }
          }
  
@@ -19624,7 +19631,7 @@ index 1fe10a62..8eda64b3 100644
              return Ok("[]".to_string());
          };
  
-@@ -6028,9 +5700,7 @@ impl DocumentCore {
+@@ -6028,9 +5695,7 @@ impl DocumentCore {
                              hf_para_idx: usize::MAX - marker_para,
                              char_start,
                              char_count: effective_char_count(tr),
@@ -19635,7 +19642,7 @@ index 1fe10a62..8eda64b3 100644
                              bbox_x: node.bbox.x,
                              bbox_y: node.bbox.y,
                              bbox_w: node.bbox.width,
-@@ -6220,12 +5890,17 @@ impl DocumentCore {
+@@ -6220,12 +5885,17 @@ impl DocumentCore {
          x: f64,
          y: f64,
      ) -> Result<String, HwpError> {
@@ -19655,7 +19662,7 @@ index 1fe10a62..8eda64b3 100644
              Some(n) => n,
              None => return Ok("{\"hit\":false}".to_string()),
          };
-@@ -6270,13 +5945,12 @@ impl DocumentCore {
+@@ -6270,13 +5940,12 @@ impl DocumentCore {
                          let fn_para_idx = usize::MAX - 2000 - marker_para;
                          if let Some(cs) = text_run.char_start {
                              // 본문 텍스트 TextRun
@@ -19671,7 +19678,7 @@ index 1fe10a62..8eda64b3 100644
                                  char_positions: positions,
                                  bbox_x: node.bbox.x,
                                  bbox_y: node.bbox.y,
-@@ -6337,20 +6011,15 @@ impl DocumentCore {
+@@ -6337,20 +6006,15 @@ impl DocumentCore {
              ));
          }
  
@@ -19698,7 +19705,7 @@ index 1fe10a62..8eda64b3 100644
          }
  
          fn format_fn_hit(run: &FnRunInfo, char_offset: usize, page_num: u32) -> String {
-@@ -6446,14 +6115,18 @@ impl DocumentCore {
+@@ -6446,14 +6110,18 @@ impl DocumentCore {
          end_fn_para_idx: usize,
          end_char_offset: usize,
      ) -> Result<String, HwpError> {
@@ -19721,7 +19728,7 @@ index 1fe10a62..8eda64b3 100644
  
          #[derive(Clone)]
          struct FnRunInfo {
-@@ -6476,8 +6149,8 @@ impl DocumentCore {
+@@ -6476,8 +6144,8 @@ impl DocumentCore {
                              runs.push(FnRunInfo {
                                  fn_para_idx,
                                  char_start: cs,
@@ -19732,7 +19739,7 @@ index 1fe10a62..8eda64b3 100644
                                  bbox_x: node.bbox.x,
                                  bbox_y: node.bbox.y,
                                  bbox_w: node.bbox.width,
-@@ -6509,9 +6182,7 @@ impl DocumentCore {
+@@ -6509,9 +6177,7 @@ impl DocumentCore {
          }
  
          let mut runs = Vec::new();
@@ -19743,7 +19750,7 @@ index 1fe10a62..8eda64b3 100644
          runs.sort_by(|a, b| {
              a.fn_para_idx
                  .cmp(&b.fn_para_idx)
-@@ -6567,7 +6238,7 @@ impl DocumentCore {
+@@ -6567,7 +6233,7 @@ impl DocumentCore {
          Ok(format!("[{}]", rects.join(",")))
      }
  
@@ -19752,7 +19759,7 @@ index 1fe10a62..8eda64b3 100644
          self.pagination
              .iter()
              .take(section_idx)
-@@ -6582,6 +6253,7 @@ impl DocumentCore {
+@@ -6582,6 +6248,7 @@ impl DocumentCore {
          para_idx: usize,
          char_offset: usize,
      ) -> Result<Option<String>, HwpError> {
@@ -19760,7 +19767,7 @@ index 1fe10a62..8eda64b3 100644
          use crate::renderer::render_tree::{RenderNode, RenderNodeType};
  
          struct CursorRun {
-@@ -6705,50 +6377,17 @@ impl DocumentCore {
+@@ -6705,50 +6372,17 @@ impl DocumentCore {
          para_idx: usize,
          control_idx: usize,
          note_para_idx: usize,
@@ -19822,7 +19829,7 @@ index 1fe10a62..8eda64b3 100644
          for (local_page_idx, page) in pr.pages.iter().enumerate() {
              if page
                  .column_contents
-@@ -6760,7 +6399,6 @@ impl DocumentCore {
+@@ -6760,7 +6394,6 @@ impl DocumentCore {
                      page_base + local_page_idx as u32,
                      local_idx,
                      virtual_para_idx,
@@ -19830,7 +19837,7 @@ index 1fe10a62..8eda64b3 100644
                  ));
              }
          }
-@@ -6797,7 +6435,7 @@ impl DocumentCore {
+@@ -6797,7 +6430,7 @@ impl DocumentCore {
                  ))
              }
              Control::Endnote(_) => {
@@ -19839,7 +19846,7 @@ index 1fe10a62..8eda64b3 100644
                      .find_endnote_edit_target(section_idx, para_idx, control_idx, 0)
                      .ok_or_else(|| {
                          HwpError::RenderError("미주 렌더 위치를 찾을 수 없습니다".to_string())
-@@ -6847,19 +6485,28 @@ impl DocumentCore {
+@@ -6847,19 +6480,28 @@ impl DocumentCore {
                  )
              }
              Control::Endnote(endnote) => {
@@ -19871,7 +19878,7 @@ index 1fe10a62..8eda64b3 100644
                      virtual_para_idx,
                      render_char_offset,
                  )?
-@@ -6873,103 +6520,6 @@ impl DocumentCore {
+@@ -6873,103 +6515,6 @@ impl DocumentCore {
          }
      }
  
@@ -19975,7 +19982,7 @@ index 1fe10a62..8eda64b3 100644
      /// 각주 내 커서 위치 (커서 렉트) 계산
      ///
      /// 반환: JSON `{"pageIndex":N,"x":F,"y":F,"height":F}`
-@@ -6980,16 +6530,23 @@ impl DocumentCore {
+@@ -6980,16 +6525,23 @@ impl DocumentCore {
          fn_para_idx: usize,
          char_offset: usize,
      ) -> Result<String, HwpError> {
@@ -20005,7 +20012,7 @@ index 1fe10a62..8eda64b3 100644
          };
  
          let marker_para = usize::MAX - 2000 - fn_para_idx;
-@@ -7015,10 +6572,10 @@ impl DocumentCore {
+@@ -7015,10 +6567,10 @@ impl DocumentCore {
              if let RenderNodeType::TextRun(ref tr) = node.node_type {
                  if tr.section_index == Some(target_section) && tr.para_index == Some(target_para) {
                      if let Some(cs) = tr.char_start {
@@ -20018,7 +20025,7 @@ index 1fe10a62..8eda64b3 100644
                              char_positions: positions,
                              bbox_x: node.bbox.x,
                              bbox_y: node.bbox.y,
-@@ -7035,9 +6592,7 @@ impl DocumentCore {
+@@ -7035,9 +6587,7 @@ impl DocumentCore {
          }
  
          let mut runs: Vec<FnCursorRun> = Vec::new();
@@ -20029,7 +20036,7 @@ index 1fe10a62..8eda64b3 100644
  
          if runs.is_empty() {
              // 폴백: 번호 TextRun(char_start=None) 뒤의 위치를 찾기
-@@ -7067,10 +6622,7 @@ impl DocumentCore {
+@@ -7067,10 +6617,7 @@ impl DocumentCore {
                  }
                  None
              }
@@ -20041,7 +20048,7 @@ index 1fe10a62..8eda64b3 100644
                  return Ok(format!(
                      "{{\"pageIndex\":{},\"x\":{:.1},\"y\":{:.1},\"height\":{:.1}}}",
                      page_num, x, y, h
-@@ -7078,7 +6630,7 @@ impl DocumentCore {
+@@ -7078,7 +6625,7 @@ impl DocumentCore {
              }
              return Ok(format!(
                  "{{\"pageIndex\":{},\"x\":{:.1},\"y\":{:.1},\"height\":{:.1}}}",
@@ -20050,7 +20057,7 @@ index 1fe10a62..8eda64b3 100644
              ));
          }
  
-@@ -7194,10 +6746,10 @@ impl DocumentCore {
+@@ -7194,10 +6741,10 @@ impl DocumentCore {
              None
          }
  
@@ -20065,7 +20072,7 @@ index 1fe10a62..8eda64b3 100644
          };
  
          let footnote_index = match self.find_page_body_footnote_index(
-@@ -7267,7 +6819,7 @@ impl DocumentCore {
+@@ -7267,7 +6814,7 @@ impl DocumentCore {
                  table_control_index,
                  ..
              }
@@ -20074,7 +20081,7 @@ index 1fe10a62..8eda64b3 100644
                  para_index,
                  table_control_index,
                  ..
-@@ -7276,163 +6828,29 @@ impl DocumentCore {
+@@ -7276,163 +6823,29 @@ impl DocumentCore {
                  para_index,
                  shape_control_index,
                  ..
@@ -20248,7 +20255,7 @@ index 1fe10a62..8eda64b3 100644
  #[cfg(test)]
  mod tests {
      use super::{clamp_cursor_to_cell_bounds, resolve_x_on_line, CellCursorBounds, LineRunView};
-@@ -7696,7 +7114,7 @@ mod tests {
+@@ -7696,7 +7109,7 @@ mod tests {
                  .unwrap_or(0);
              core.invalidate_page_tree_cache();
              let t = Instant::now();
@@ -20257,7 +20264,7 @@ index 1fe10a62..8eda64b3 100644
              eprintln!(
                  "#2021 probe: 캐럿 페이지({}) 1장 빌드 = {:.1}ms",
                  page,
-@@ -7876,208 +7294,6 @@ mod tests {
+@@ -7876,208 +7289,6 @@ mod tests {
          assert!(whole.iter().all(|p| legacy.contains(p)));
      }
  
@@ -20466,7 +20473,7 @@ index 1fe10a62..8eda64b3 100644
      /// [#4128] A/C 차분 덤프 — 패치 전(devel)/후 워크트리에서 같은 명령을 실행해
      /// 출력 diff 가 0 인지 확인한다 (pageIndex 포함 좌표 완전 동일 검증). 수동 실행:
      /// cargo test --profile release-test --lib document_core::queries::cursor_rect \
-@@ -8190,14 +7406,10 @@ mod tests {
+@@ -8190,14 +7401,10 @@ mod tests {
          let page_num = pages[0];
          let (page_content, paragraphs, _c) = core.find_page(page_num).expect("find_page");
          eprintln!(
@@ -20482,7 +20489,7 @@ index 1fe10a62..8eda64b3 100644
          );
          let col = &page_content.column_contents[0];
          eprintln!("items0 = {:?}", col.items.first());
-@@ -8301,23 +7513,12 @@ mod tests {
+@@ -8301,23 +7508,12 @@ mod tests {
              start_cut,
              end_cut,
              is_block_split,
@@ -20508,7 +20515,7 @@ index 1fe10a62..8eda64b3 100644
              match plan {
                  ProbeCutPlan::Unsupported => eprintln!("plan=Unsupported"),
                  ProbeCutPlan::Uncut => eprintln!("plan=Uncut (n={})", cell.paragraphs.len()),
-@@ -8359,7 +7560,7 @@ mod tests {
+@@ -8359,7 +7555,7 @@ mod tests {
      /// [#4149] KTX.hwp — 일반 표 문서. 패리티만 요구 (적중률은 보고).
      #[test]
      fn issue4149_fast_path_parity_ktx() {
@@ -20517,7 +20524,7 @@ index 1fe10a62..8eda64b3 100644
      }
  
      /// [#4149] hwp_table_test_saved.hwp — 저장 왕복 표 문서. 패리티만 요구.
-@@ -8368,57 +7569,83 @@ mod tests {
+@@ -8368,57 +7564,83 @@ mod tests {
          issue4149_assert_fast_parity("samples/hwp_table_test_saved.hwp", 400);
      }
  
