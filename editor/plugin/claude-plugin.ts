@@ -766,18 +766,21 @@ export function createClaudePlugin(getInputHandler) {
           const ih = getInputHandler();
           const pos = ih && host.read((doc) => resolveTarget(doc, ref));
           if (!pos) return false;
-          const { length, ...start } = pos;
-          // 길이는 스튜디오가 비교하는 값(각주, 글자처럼 취급 개체의 커서 자리 포함)으로 넘긴다. 글자 수로 넘기면 그런 문단에서 늘 거절된다
+          const { length: _chars, ...start } = pos;
+          // 길이는 글자 수가 아니라 커서 축(각주, 글자처럼 취급 개체가 한 자리씩 차지)으로 잰다.
+          // 글자 수로 넘기면 그런 본문 문단은 늘 거절되고, 칸에서는 선택이 개체 수만큼 짧게 끝난다
           if (start.parentParaIndex == null) {
-            const caretLength = ih.wasm?.getParagraphLength?.(start.sectionIndex, start.paragraphIndex) ?? length;
+            const caretLength = ih.wasm.getParagraphLength(start.sectionIndex, start.paragraphIndex);
             return ih.focusBodyParagraph(start.sectionIndex, start.paragraphIndex, caretLength);
           }
+          const caretLength = ih.wasm.getCellParagraphLength(start.sectionIndex, start.parentParaIndex,
+            start.controlIndex, start.cellIndex, start.cellParaIndex, true);
           ih.exitFootnoteModeForBodyNavigation();
           ih.cursor.clearSelection();
           ih.cursor.moveTo(start);
-          if (length > 0) {
+          if (caretLength > 0) {
             ih.cursor.setAnchor();
-            ih.cursor.moveTo({ ...start, charOffset: length });
+            ih.cursor.moveTo({ ...start, charOffset: caretLength });
           }
           ih.cursor.resetPreferredX();
           ih.active = true;
