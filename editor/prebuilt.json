@@ -1,12 +1,12 @@
 {
-  "sourceHash": "58455f884cdd79eed2410a55d26e345edd65f0b252557ddb27d914666635ef42",
-  "sha256": "172eddb4abc0687f8457c7cbd6159ece143952f1526af7a0ea4876c8325acbf9",
-  "tag": "editor-58455f884cdd",
-  "asset": "hwpx-editor-58455f884cdd.zip",
+  "sourceHash": "0624d487f0bba8f6d93d64a17d250cb46801f6a2209c2218ce865e2d65df5c68",
+  "sha256": "b76e06147e92c26f2884f1c96afe9cc2a7a4850a58589cf88fe904ed4db05acd",
+  "tag": "editor-0624d487f0bb",
+  "asset": "hwpx-editor-0624d487f0bb.zip",
   "rhwp": "0.9.3",
-  "builtAt": "2026-12-22T15:15:05.397Z",
+  "builtAt": "2026-12-23T06:49:01.304Z",
   "urls": [
-    "https://github.com/imsebeom/hwpx/releases/download/editor-58455f884cdd/hwpx-editor-58455f884cdd.zip",
-    "https://github.com/imsebeom/hwpx2/releases/download/editor-58455f884cdd/hwpx-editor-58455f884cdd.zip"
+    "https://github.com/imsebeom/hwpx/releases/download/editor-0624d487f0bb/hwpx-editor-0624d487f0bb.zip",
+    "https://github.com/imsebeom/hwpx2/releases/download/editor-0624d487f0bb/hwpx-editor-0624d487f0bb.zip"
   ]
 }
