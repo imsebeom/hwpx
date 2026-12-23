@@ -709,11 +709,13 @@ export function createClaudePlugin(getInputHandler) {
       };
 
       return {
-        run(ops) {
+        // opts.quiet: 실패해 되돌린 경우 사용자 화면의 「명령을 완료하지 못했습니다」 알림을 띄우지 않는다(patches/quiet-command-error.ts 가
+        // 트랜잭션 이름 끝의 :quiet 를 본다). 오류는 그대로 던진다. 사람이 보지 않는 호출자(API)용
+        run(ops, opts) {
           const list = Array.isArray(ops) ? ops : [ops];
           if (!list.some(mutating)) return host.read((doc) => list.map((op, i) => step(doc, op, i)));
           try {
-            return host.transaction(`claude:run(${list.length})`, (tx) => {
+            return host.transaction(`claude:run(${list.length})${opts?.quiet ? ':quiet' : ''}`, (tx) => {
               tx.deferPagination();
               const doc = tx.doc();
               return list.map((op, i) => step(doc, op, i));

@@ -326,7 +326,9 @@ for (const [id, rel] of [['wrap-text-labels', 'ui/picture-props-dialog.ts'], ['w
   // 인쇄 미리보기 새 창이 막히거나 못 쓰면 화면 안에서 바로 브라우저 인쇄 창을 연다(2026-10-21 로컬 에디터 팝업 차단, 미리보기에서 멈춤)
   ['print-fallback', 'command/commands/file.ts'],
   // 묶음 안 글상자에서 글을 친 뒤 커서가 제자리에 멈추던 것: 글상자 커서의 칸 번호(묶음 자식 경로)를 0 으로 덮지 않는다(엔진 group-textbox)
-  ['group-textbox-cursor', 'engine/cursor.ts']]) {
+  ['group-textbox-cursor', 'engine/cursor.ts'],
+  // 플러그인 run(ops, { quiet: true }) 이 실패해 되돌린 경우에는 사용자 화면에 알림을 띄우지 않는다(plugin/claude-plugin.ts run)
+  ['quiet-command-error', 'main.ts']]) {
   const f = path.join(STUDIO, 'src', ...rel.split('/'));
   let src = fs.readFileSync(f, 'utf8');
   if (src.includes(`[claude-hwpx ${id}]`)) continue;
