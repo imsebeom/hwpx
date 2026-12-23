@@ -380,7 +380,8 @@ function paraProps(a) {
     props.lineSpacingType = 'Percent';
   }
   const pt = { indent_pt: 'indent', left_margin_pt: 'marginLeft', space_before_pt: 'spacingBefore', space_after_pt: 'spacingAfter' };
-  for (const [k, v] of Object.entries(pt)) if (a[k] != null) props[v] = Number(a[k]);
+  // 엔진은 이 네 값을 두 배 표현의 HWPUNIT 으로 읽는다(1pt = 100 HU = 200). 2026-12-24 까지는 환산 없이 넘겨 16 이 0.08pt 였다
+  for (const [k, v] of Object.entries(pt)) if (a[k] != null) props[v] = Math.round(Number(a[k]) * 200);
   if (typeof a.keep_with_next === 'boolean') props.keepWithNext = a.keep_with_next;
   if (typeof a.page_break_before === 'boolean') props.pageBreakBefore = a.page_break_before;
   if (!Object.keys(props).length) throw new Error('바꿀 문단 서식이 없습니다.');
@@ -473,7 +474,7 @@ export const TOOLS = [
   },
   {
     name: 'format_paragraph',
-    description: '문단 서식을 바꾼다: 정렬, 줄 간격(%), 들여쓰기, 왼쪽 여백, 문단 위아래 간격(pt), 다음 문단과 함께, 문단 앞 쪽 나눔. 지정하지 않은 속성은 그대로다. 표 셀도 대상이 된다.',
+    description: '문단 서식을 바꾼다: 정렬, 줄 간격(%), 들여쓰기, 왼쪽 여백, 문단 위아래 간격(pt), 다음 문단과 함께, 문단 앞 쪽 나눔. 지정하지 않은 속성은 그대로다. 표 셀도 대상이 된다. 표 바로 뒤 문단의 위 간격은 한/글에서도 거의 반영되지 않으니 표 아래를 띄우려면 그다음 문단에 준다.',
     parameters: {
       type: 'object',
       properties: {

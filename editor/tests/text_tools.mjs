@@ -56,5 +56,25 @@ const check = (label, ok, info = '') => { failed += !ok; console.log(`${ok ? 'PA
   if (outDir) fs.writeFileSync(path.join(outDir, 'caption.hwpx'), Buffer.from(doc.exportHwpx()));
 }
 
+// format_paragraph: 문단 간격과 여백은 pt 로 받는다(2026-12-24 까지 환산 없이 넘겨 16 이 0.08pt 였다)
+{
+  const y = (d, ch) => Number([...d.renderPageSvg(0).matchAll(/<text\b([^>]*)>([^<]*)<\/text>/g)].find((t) => t[2] === ch)?.[1].match(/\by="([-\d.]+)"/)?.[1]);
+  const make = () => {
+    const d = new m.HwpDocument(fs.readFileSync(path.join(HERE, '..', 'blank.hwpx')));
+    runTool(d, 'replace_paragraph', { para: 0, text: '가' });
+    runTool(d, 'insert_paragraphs', { after_para: 0, texts: ['나', '다'] });
+    return d;
+  };
+  const base = y(make(), '나');
+  const doc = make();
+  const r = runTool(doc, 'format_paragraph', { at: 'p1', space_before_pt: 16, left_margin_pt: 10, indent_pt: -5 }).result;
+  check('format_paragraph 적용', r.ok, JSON.stringify(r));
+  const moved = y(doc, '나') - base;
+  check('위 간격 16pt 는 21.33px', Math.abs(moved - (16 * 96) / 72) < 0.05, moved.toFixed(2));
+  const pp = part(doc, 'Contents/header.xml').match(/<hh:paraPr\b(?:(?!<\/hh:paraPr>)[\s\S])*<hc:prev value="3200"[\s\S]*?<\/hh:paraPr>/)?.[0] || '';
+  const val = (tag) => pp.match(new RegExp(`<hp:default>[\\s\\S]*?<hc:${tag} value="(-?\\d+)"`))?.[1];
+  check('저장값: 위 3200, 왼쪽 2000, 첫 줄 -1000', val('prev') === '3200' && val('left') === '2000' && val('intent') === '-1000', `${val('prev')}, ${val('left')}, ${val('intent')}`);
+}
+
 if (failed) process.exit(1);
 console.log('모두 통과');
