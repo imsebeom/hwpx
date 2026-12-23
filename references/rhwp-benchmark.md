@@ -290,8 +290,8 @@ rhwp는 **MIT License (Copyright (c) 2025-2026 Edward Kim)**. 본 스킬의 포�
 ## 참고 경로
 
 - rhwp 저장소: <https://github.com/edwardkim/rhwp>
-- 로컬 clone (분석용): `C:/Users/hccga/Desktop/code/test/20260418-rhwp-분석/rhwp/`
-- 분석 보고서: `C:/Users/hccga/Desktop/code/test/20260418-rhwp-분석/분석보고서.md`
+- 로컬 clone (분석용): `~/Desktop/code/.test/20260418-rhwp-분석/rhwp/`
+- 분석 보고서: `~/Desktop/code/.test/20260418-rhwp-분석/분석보고서.md`
 - 주요 rhwp 참조 파일:
   - `src/document_core/table_calc/{tokenizer,parser,evaluator}.rs`
   - `src/parser/hwpx/utils.rs` (local_name)

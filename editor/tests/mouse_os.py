@@ -9,11 +9,12 @@ import subprocess
 import sys
 import time
 from ctypes import wintypes
+from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 ctypes.windll.shcore.SetProcessDpiAwareness(2)
 user32 = ctypes.windll.user32
-EVAL = r"C:/Users/hccga/.claude/skills/hwpx/editor/tests/cdp_eval.mjs"
+EVAL = str(Path(__file__).with_name("cdp_eval.mjs"))
 ppi, where, wob = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 drag = len(sys.argv) > 4
 
