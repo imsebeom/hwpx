@@ -353,7 +353,7 @@ function fallbackFaces() {
     for (const [start, ws] of ranges) ws.forEach((w, i) => { if (w > 0) m.set(start + i, (w * 1000) / fem); });
     widths[psn] = m;
   }
-  fbMemo = { faces: t.faces, hangulFaces: t.hangulFaces ?? {}, widths, faceFiles: t.faceFiles ?? {}, missingGlyphTable: t.missingGlyphTable, spuaFace: t.spuaFace, emojiFace: t.emojiFace, missingFace: t.missingFace };
+  fbMemo = { faces: t.faces, hangulFaces: t.hangulFaces ?? {}, widths, faceFiles: t.faceFiles ?? {}, missingGlyphTable: t.missingGlyphTable, spuaFace: t.spuaFace, emojiFace: t.emojiFace, missingFace: t.missingFace ?? {} };   // 자료 파일이 없는 PC 에서도 멈추지 않는다
   return fbMemo;
 }
 export const unmappedFallback = new Set();

@@ -73,7 +73,7 @@ async function pruneStale() {
   const limit = Date.now() - 7 * 24 * 3600 * 1000;
   for (const d of fs.readdirSync(ROOT, { withFileTypes: true })) {
     const dir = path.join(ROOT, d.name);
-    if (!d.isDirectory() || d.name === 'webview' || path.resolve(dir) === path.resolve(STATE_DIR)) continue;
+    if (!d.isDirectory() || d.name === 'webview' || d.name === 'metrics' || path.resolve(dir) === path.resolve(STATE_DIR)) continue;
     try {
       const last = Math.max(fs.statSync(dir).mtimeMs, ...fs.readdirSync(dir).map((n) => fs.statSync(path.join(dir, n)).mtimeMs));
       if (last > limit) continue;
