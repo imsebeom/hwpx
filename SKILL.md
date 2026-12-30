@@ -1,23 +1,46 @@
 ---
 name: hwpx
 description: "HWPX 문서(.hwpx) 생성·읽기·편집 통합 스킬. '한글 문서', 'hwpx', 'HWPX', '한글파일', '.hwpx 만들어줘', '보고서', '공문', '기안문', '한글로 작성', '회의록', '제안서', '이미지 포함 문서' 등의 키워드 시 반드시 사용. 마크다운·텍스트·URL 자료를 HWPX 문서로 변환하는 '콘텐츠→문서화' 워크플로우와 템플릿 치환 워크플로우를 지원한다."
-allowed-tools: Bash(python3 *), Read, Write, Glob, Grep
+allowed-tools: Bash(python3 *), Bash(node *), Read, Write, Glob, Grep
 ---
 
 # HWPX 통합 문서 스킬
 
 HWPX는 한컴오피스 한글의 개방형 문서 포맷이다. **ZIP 패키지 + XML 파트** 구조.
 
+## 🔑 실행 방법 (먼저 읽는다)
+
+**명령은 모두 `node "${CLAUDE_SKILL_DIR}/hwpx.mjs"` 로 부른다.** 파이썬 경로, 한글 인코딩, 후처리, 검증을 안에서 처리한다.
+`${CLAUDE_SKILL_DIR}` 는 이 SKILL.md 가 있는 폴더다. 변수가 비어 있으면 그 폴더의 실제 경로로 바꿔 쓴다.
+「아직 설치하지 않았다」가 나오면 `node "${CLAUDE_SKILL_DIR}/install.mjs"` 를 한 번 돌리고, 출력 끝의 「다음에 할 일」을 그대로 따른다.
+
+| 요청 | 명령(`node "${CLAUDE_SKILL_DIR}/hwpx.mjs"` 뒤에) |
+|---|---|
+| 새 문서 만들기 | 원고를 md 로 쓴 뒤 `new 원고.md` (공문, 보고서는 `--template gonmun`, `--template report`) |
+| 읽기(hwpx, hwp) | `read 문서.hwpx` |
+| 양식에 값 채우기 | `fill 양식.hwpx` → 미리보기를 보여 주고 **멈춰서 묻는다** → `fill 템플릿 --approve` → `fill 템플릿 값.json` |
+| 열어서 보여 주기, 고치기 | `edit 문서.hwpx`, 열린 뒤에는 `edit run`, `edit changes`, `edit save` |
+| 파일 검사 | `check 문서.hwpx` |
+| 그 밖의 도구 | `py <스크립트.py> 인자…` |
+
+🔴 **아래 본문의 `python3 "${CLAUDE_SKILL_DIR}/scripts/X.py" 인자` 는 `node "${CLAUDE_SKILL_DIR}/hwpx.mjs" py X.py 인자` 로 바꿔 실행한다.**
+Windows 의 `python3` 은 Microsoft Store 안내만 띄우고 실행되지 않는 일이 많다. 직접 쓴 빌드 스크립트도 `py 내스크립트.py` 로 돌리면 `hwpx_helpers` 를 바로 import 할 수 있다.
+표에 있는 요청은 표의 명령으로 끝낸다. 표로 안 되는 일만 아래 워크플로우로 간다.
+
 ## 새 버전 확인
 
-이 스킬을 쓰는 대화에서 처음 한 번 `python3 ${CLAUDE_SKILL_DIR}/scripts/check_update.py` 를 실행한다(하루 한 번만 GitHub 를 조회하고, 나머지는 캐시라 즉시 끝난다).
-출력이 있으면 그 변경 목록을 사용자에게 알리고 지금 받을지 묻는다. 받겠다고 하면 출력에 적힌 명령(`git pull`, 에디터가 바뀌었으면 `setup.mjs`)을 실행한다. 출력이 없으면 아무 말 없이 본 작업으로 간다.
+이 스킬을 쓰는 대화에서 처음 한 번 `node "${CLAUDE_SKILL_DIR}/hwpx.mjs" py check_update.py` 를 실행한다(하루 한 번만 GitHub 를 조회하고, 나머지는 캐시라 즉시 끝난다).
+출력이 있으면 그 변경 목록을 사용자에게 알리고 지금 받을지 묻는다. 받겠다고 하면 출력에 적힌 명령(`git pull`, `install.mjs`)을 실행한다. 출력이 없으면 아무 말 없이 본 작업으로 간다.
 
 ## 스킬 디렉토리
 
 ```
 ${CLAUDE_SKILL_DIR}/
 ├── SKILL.md
+├── install.mjs               # ★ 설치 한 번에: 파이썬 꾸러미, 에디터, 시험 문서까지
+├── hwpx.mjs                  # ★ 실행 창구: new, read, check, fill, edit, py
+├── python.mjs                # 쓸 파이썬을 정한다(install.mjs, hwpx.mjs, editor/cli.mjs 공용)
+├── requirements.txt
 ├── scripts/
 │   ├── hwpx_helpers.py        # ★ 헬퍼 라이브러리 (+ local_name/utf16/zip 상한)
 │   ├── table_calc.py          # ★ 표 계산식 엔진 (SUM/AVG/IF 등, rhwp 포팅)
@@ -105,7 +128,7 @@ ${CLAUDE_SKILL_DIR}/
 ## 환경 설정
 
 ```bash
-pip install python-hwpx lxml --break-system-packages
+node "${CLAUDE_SKILL_DIR}/install.mjs"   # 여러 번 돌려도 된다
 ```
 
 ---
@@ -647,10 +670,10 @@ def zip_replace(src, dst, replacements):
 # ⚠️ 필수: fix_namespaces 후처리
 import subprocess, sys
 subprocess.run([sys.executable,
-    "C:/Users/임세범/.claude/skills/hwpx/scripts/fix_namespaces.py", dst], check=True)
+    "${CLAUDE_SKILL_DIR}/scripts/fix_namespaces.py", dst], check=True)
 # 검증
 subprocess.run([sys.executable,
-    "C:/Users/임세범/.claude/skills/hwpx/scripts/validate.py", dst])
+    "${CLAUDE_SKILL_DIR}/scripts/validate.py", dst])
 ```
 
 > **⚠️ fix_namespaces.py 누락 = 문서 안 열림!**
@@ -695,7 +718,7 @@ def zip_replace_with_images(src, dst, text_replacements, image_replacements):
     os.replace(tmp, dst)
     # ⚠️ 필수 후처리
     subprocess.run([sys.executable,
-        "C:/Users/임세범/.claude/skills/hwpx/scripts/fix_namespaces.py", dst], check=True)
+        "${CLAUDE_SKILL_DIR}/scripts/fix_namespaces.py", dst], check=True)
 ```
 
 ### 양식 선택 정책

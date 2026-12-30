@@ -6,6 +6,41 @@
 
 HWPX(한컴오피스 한글 개방형 문서) 생성, 편집, 병합을 위한 Claude Code 커스텀 스킬.
 
+## 설치
+
+[Node.js](https://nodejs.org) 22 이상과 [파이썬](https://www.python.org) 3.10 이상이 필요합니다. 나머지는 설치 명령이 받습니다.
+
+**AI 에게 맡기기** — 아래 글을 그대로 붙여 넣으세요.
+
+```text
+https://github.com/imsebeom/hwpx 스킬을 설치해 줘.
+1. 저장소를 스킬 폴더에 git clone 한다. Claude Code 는 ~/.claude/skills/hwpx, Codex 는 ~/.agents/skills/hwpx 이다.
+2. 그 폴더에서 node install.mjs 를 실행한다. pip 나 다른 설치 명령을 따로 만들지 않는다.
+3. "설치 실패" 가 나오면 출력된 「다음에 할 일」만 하고 2번을 다시 한다.
+4. "설치 완료" 가 나오면 AI 프로그램을 새로 열라고 나에게 알려 준다.
+```
+
+**직접 설치하기** (Codex 는 `.claude` 를 `.agents` 로 바꿉니다)
+
+```bash
+git clone https://github.com/imsebeom/hwpx.git ~/.claude/skills/hwpx
+node ~/.claude/skills/hwpx/install.mjs
+```
+
+`install.mjs` 는 파이썬 꾸러미를 확인해 없으면 전용 가상 환경(`~/.cache/hwpx-skill/venv`)에 받고, 에디터(17MB)를 받은 뒤, 시험 문서를 만들어 봅니다. 여러 번 돌려도 됩니다.
+
+## 사용법
+
+설치한 폴더에서 `node hwpx.mjs <명령>` 으로 씁니다. AI 에게 말로 시켜도 같은 명령을 씁니다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `new 원고.md` | 마크다운으로 새 문서 만들기(`--template gonmun`, `report` 등) |
+| `read 문서.hwpx` | hwpx, hwp 를 글자로 읽기 |
+| `fill 양식.hwpx` | 양식 채우기(템플릿 → 확인 → 값 넣기 세 단계) |
+| `edit 문서.hwpx` | 에디터로 열어 함께 고치기 |
+| `check 문서.hwpx` | 파일이 온전한지 검사 |
+
 ## 참조 및 크레딧
 
 이 스킬은 다음 오픈소스 프로젝트·문서·라이브러리를 참조·활용하여 만들어졌습니다.
@@ -73,21 +108,9 @@ rhwp 포팅 상세는 [`references/rhwp-benchmark.md`](references/rhwp-benchmark
 - "문단마다 가로선이 표시됨" — paraPr borderFillIDRef 원인 및 해결
 - "이미지가 ZIP에는 있지만 문서에 안 보임" — 인라인 삽입 절차
 
-## 설치
+## 설치 상세
 
-```bash
-# Claude Code 스킬 디렉토리에 클론
-git clone https://github.com/imsebeom/hwpx.git ~/.claude/skills/hwpx
-
-# 의존성
-pip install lxml Pillow
-
-# 에디터 모드를 쓸 때만 (Node 22+ 필요, 최초 1회)
-pip install pywebview                      # 앱 창(없으면 브라우저 탭으로 연다)
-node ~/.claude/skills/hwpx/editor/setup.mjs   # 미리 빌드한 에디터 받기(17MB) → editor/studio-dist/
-```
-
-**업데이트 알림**(2026-10-14): 스킬을 쓰는 대화에서 Claude 가 `scripts/check_update.py` 로 하루 한 번 GitHub 를 확인하고, 새 변경이 있으면 목록을 보여 주고 받을지 묻는다. 직접 받으려면 `git -C ~/.claude/skills/hwpx pull` 뒤 에디터가 바뀌었으면 `node ~/.claude/skills/hwpx/editor/setup.mjs`.
+**업데이트 알림**(2026-10-14): 스킬을 쓰는 대화에서 Claude 가 `scripts/check_update.py` 로 하루 한 번 GitHub 를 확인하고, 새 변경이 있으면 목록을 보여 주고 받을지 묻는다. 직접 받으려면 `git -C ~/.claude/skills/hwpx pull` 뒤 `node ~/.claude/skills/hwpx/install.mjs`.
 
 **`setup.mjs` 는 먼저 GitHub 릴리스의 미리 빌드한 에디터를 받는다**(2026-10-02). `editor/prebuilt.json` 의 원본 지문(`engine/`, `patches/`, `plugin/`, `setup.mjs`)이 받은 스킬과 같으면 그 묶음(엔진 패치가 모두 든 WASM 과 화면)을 받아 sha256 을 확인하고 푼다 — Rust 도 rhwp 소스도 필요 없다. 지문이 달라도(관리자가 릴리스를 빠뜨린 경우) 빌드하지 않고 지난 묶음을 받으며 경고만 낸다. 받기는 주소마다 세 번 시도하고, 그래도 실패하면 빌드로 넘어가지 않고 멈춘다(2026-10-03, 공유받은 PC 가 모르는 새 10분 넘게 빌드하던 것). 직접 빌드는 `--build` 일 때만 한다: Rust(`~/.cargo` 의 cargo, wasm-pack)가 있으면 받은 소스에 `editor/engine/engine.patch` 를 `git apply` 로 붙여 WASM 을 빌드하고, 없으면 npm 의 공식 WASM 을 쓴다(그때는 아래 「에디터 모드」의 조판 엔진이 빠진다). 이미 다른 엔진으로 빌드한 소스가 있으면 `--clean --build` 로 처음부터 한다.
 관리자는 엔진이나 플러그인을 고친 뒤 `node editor/setup.mjs --build` → `node editor/release.mjs`(gh 로그인 필요)로 hwpx, hwpx2 릴리스에 새 묶음을 올리고 `prebuilt.json` 을 커밋한다.
