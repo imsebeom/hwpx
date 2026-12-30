@@ -39,7 +39,7 @@ import { fileURLToPath } from 'node:url';
 import { readZip, fixHfFields } from './hwpx-zip.mjs';
 import { formatLog, formatOp, coalesceOps, localTime } from './log-format.mjs';
 import { restoreImages } from './image-proxy.mjs';
-import { hasWebView2, inSandbox, pythonPath } from '../python.mjs';
+import { hasWebView2, inSandbox, pythonPath, webView2Folder } from '../python.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -205,7 +205,10 @@ function openAppWindow(url, docName) {
   const title = `HWPX 에디터 · ${docName} · ${path.basename(STATE_DIR)}`;
   // 주소에 인스턴스 이름을 달아, 포트를 물려받은 다른 인스턴스의 서버에 붙지 않게 한다(2026-10-21)
   const appUrl = `${url}${url.includes('?') ? '&' : '?'}client=app&inst=${encodeURIComponent(path.basename(STATE_DIR))}`;
-  const child = spawn(py, [path.join(HERE, 'app.py'), appUrl, title], { detached: true, stdio: 'ignore', env: { ...process.env, HWPX_EDITOR_STATE: STATE_DIR } });
+  const env = { ...process.env, HWPX_EDITOR_STATE: STATE_DIR };
+  const runtime = webView2Folder();
+  if (runtime) env.WEBVIEW2_BROWSER_EXECUTABLE_FOLDER ??= runtime;
+  const child = spawn(py, [path.join(HERE, 'app.py'), appUrl, title], { detached: true, stdio: 'ignore', env });
   fs.writeFileSync(APP_PID, String(child.pid));
   child.unref();
   return true;

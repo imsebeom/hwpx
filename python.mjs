@@ -44,15 +44,33 @@ export const hasModules = (py, mods) =>
 
 /**
  * 에디터 앱 창을 그리는 WebView2 런타임이 있는가(Windows). 없으면 pywebview 가 말없이 옛 IE 엔진으로 바뀌어 빈 창만 뜬다.
- * Windows 샌드박스처럼 런타임이 없는 PC 가 있다. 레지스트리 자리는 Microsoft 배포 문서와 pywebview 가 보는 곳이다.
+ * 레지스트리 자리는 Microsoft 배포 문서와 pywebview 가 보는 곳이다.
  */
-export function hasWebView2() {
-  if (!WIN) return true;
+export const hasWebView2 = () => !WIN || registeredWebView2() !== null;
+
+/** 레지스트리에 등록된 WebView2 의 판(pv)과 설치 폴더(location). 없으면 null. */
+function registeredWebView2() {
   const key = 'Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
-  return [`HKLM\\SOFTWARE\\WOW6432Node\\${key}`, `HKCU\\SOFTWARE\\${key}`].some((k) => {
-    const r = spawnSync('reg', ['query', k, '/v', 'pv'], { ...SAFE, encoding: 'utf8' });
-    return r.status === 0 && /REG_SZ\s+[1-9]/.test(r.stdout);
-  });
+  for (const k of [`HKLM\\SOFTWARE\\WOW6432Node\\${key}`, `HKCU\\SOFTWARE\\${key}`]) {
+    const r = spawnSync('reg', ['query', k], { ...SAFE, encoding: 'utf8' });
+    const value = (name) => r.stdout?.match(new RegExp(`^\\s+${name}\\s+REG_SZ\\s+(.+?)\\s*$`, 'm'))?.[1] ?? '';
+    if (r.status === 0 && /^[1-9]/.test(value('pv'))) return { pv: value('pv'), location: value('location') };
+  }
+  return null;
+}
+
+/**
+ * 등록된 판의 폴더가 없을 때 대신 쓸 WebView2 폴더(가장 새 판). 등록이 맞거나 쓸 폴더가 없으면 null.
+ * Windows 샌드박스는 158 로 등록되어 있는데 159 폴더만 있어, 지정하지 않으면 초기화가 실패하고 흰 창만 뜬다(2026-12-31 실측).
+ */
+export function webView2Folder(reg = WIN ? registeredWebView2() : null) {
+  if (!reg?.location) return null;
+  const has = (v) => fs.existsSync(path.join(reg.location, v, 'msedgewebview2.exe'));
+  if (has(reg.pv)) return null;
+  let dirs = [];
+  try { dirs = fs.readdirSync(reg.location); } catch { /* 설치 폴더가 없다 */ }
+  const best = dirs.filter((v) => /^\d+(\.\d+)+$/.test(v) && has(v)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
+  return best ? path.join(reg.location, best) : null;
 }
 
 /**

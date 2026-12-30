@@ -108,6 +108,26 @@ class Launcher(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("escalated permissions", r.stderr)
 
+    def test_webview2_folder_when_registered_version_is_missing(self):
+        with tempfile.TemporaryDirectory() as d:
+            for v in ("159.0.4402.9", "159.0.4402.78", "SetupMetrics"):
+                (Path(d) / v).mkdir()
+                if v[0] == "1":
+                    (Path(d) / v / "msedgewebview2.exe").touch()
+            code = (
+                "const { webView2Folder: f } = await import(process.argv[1]);"
+                "const at = (pv, location) => f({ pv, location });"
+                "console.log(JSON.stringify([at('158.0.4370.61', process.argv[2]), at('159.0.4402.9', process.argv[2]), at('1.0', 'Z:/none')]))"
+            )
+            r = subprocess.run(
+                ["node", "--input-type=module", "-e", code, (ROOT / "python.mjs").as_uri(), d],
+                capture_output=True,
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                [str(Path(d) / "159.0.4402.78"), None, None], json.loads(r.stdout), r.stderr
+            )
+
     def test_skill_head_is_ascii(self):
         """Windows PowerShell 의 Get-Content 는 UTF-8 한글을 깨뜨린다. 첫 안내는 깨지지 않아야 한다."""
         body = (ROOT / "SKILL.md").read_text(encoding="utf-8").split("\n---\n", 1)[1]
