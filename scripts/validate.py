@@ -158,4 +158,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # 한국어 Windows 의 기본 출력(cp949)은 「—」, 「✅」에서 죽는다
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     main()
