@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { CACHE, PYTHON_FILE, SELF, findPython, hasModules, recordedPython } from './python.mjs';
+import { CACHE, PYTHON_FILE, SELF, findPython, hasModules, hasWebView2, inSandbox, recordedPython } from './python.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REQUIRED = ['lxml', 'PIL', 'hwpx'];
@@ -23,7 +23,7 @@ const step = (s) => console.log(`\n[${s}]`);
 // Codex 같은 샌드박스는 작업 폴더 밖과 .agents, .codex 아래 쓰기를 막는다. 네트워크 탓으로 읽히지 않게 가른다
 const DENIED = /EPERM|EACCES|PermissionError|WinError 5|Access is denied|액세스가 거부/;
 const APPROVE = '샌드박스가 막은 것이다. 포기하지 말고 같은 명령을 권한 승인을 받아(escalated permissions) 샌드박스 밖에서 다시 실행한다';
-const SANDBOX = /^CodexSandbox/i.test(os.userInfo().username);
+const SANDBOX = inSandbox();
 process.on('uncaughtException', (e) => fail(e.message, '오류를 https://github.com/imsebeom/hwpx/issues 에 올린다'));
 function fail(what, next) {
   if (SANDBOX || DENIED.test(what)) next = APPROVE;
@@ -32,6 +32,28 @@ function fail(what, next) {
 }
 const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { cwd: HERE, encoding: 'utf8', windowsHide: true, env: { ...process.env, PYTHONUTF8: '1' }, ...opts });
 const tail = (r) => ((r.stderr || '') + (r.stdout || '') + (r.error?.message || '')).trim().split('\n').slice(-6).join('\n');
+
+/**
+ * 앱 창이 쓰는 WebView2 런타임을 Microsoft 설치 파일로 넣는다(관리자 권한이 없으면 사용자용으로 깔린다).
+ * 설치 파일은 늘 최신판으로 바뀌어 해시를 고정할 수 없으므로 Microsoft 서명을 확인한다. 실패해도 에디터는 브라우저로 열린다.
+ */
+async function installWebView2() {
+  console.log('에디터 창에 필요한 WebView2 런타임을 설치한다');
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'hwpx-webview2-'));
+  const exe = path.join(work, 'MicrosoftEdgeWebview2Setup.exe');
+  try {
+    const res = await fetch('https://go.microsoft.com/fwlink/p/?LinkId=2124703');
+    if (!res.ok) return false;
+    fs.writeFileSync(exe, Buffer.from(await res.arrayBuffer()));
+    const sign = run('powershell', ['-NoProfile', '-Command', '$s = Get-AuthenticodeSignature -LiteralPath $env:HWPX_SETUP; "$($s.Status) $($s.SignerCertificate.Subject)"'], { env: { ...process.env, HWPX_SETUP: exe } });
+    if (!/^Valid .*O=Microsoft Corporation/.test(sign.stdout?.trim() ?? '')) return false;
+    run(exe, ['/silent', '/install'], { timeout: 300_000 });
+    return hasWebView2();
+  } catch { return false; } finally {
+    try { fs.unlinkSync(exe); } catch { /* 받지 못했다 */ }
+    try { fs.rmdirSync(work); } catch { /* 설치 파일이 아직 돌고 있다 */ }
+  }
+}
 
 /**
  * 파이썬이 없는 PC 에 전용 파이썬을 받는다(관리자 권한 없이 사용자 폴더에 푼다).
@@ -98,6 +120,7 @@ fs.writeFileSync(PYTHON_FILE, py);
 // 에디터 앱 창. 없어도 에디터는 브라우저로 열린다
 if (!hasModules(py, ['webview']) && py.startsWith(CACHE)) run(py, ['-m', 'pip', 'install', '--disable-pip-version-check', 'pywebview']);
 if (!hasModules(py, ['webview'])) notes.push('에디터는 앱 창 대신 브라우저로 열린다(pywebview 없음)');
+else if (!hasWebView2() && !(await installWebView2())) notes.push('에디터는 앱 창 대신 브라우저로 열린다(WebView2 런타임을 설치하지 못했다)');
 
 step('3/4 에디터');
 const setup = run(process.execPath, [path.join(HERE, 'editor', 'setup.mjs')]);

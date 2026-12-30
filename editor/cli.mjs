@@ -39,7 +39,7 @@ import { fileURLToPath } from 'node:url';
 import { readZip, fixHfFields } from './hwpx-zip.mjs';
 import { formatLog, formatOp, coalesceOps, localTime } from './log-format.mjs';
 import { restoreImages } from './image-proxy.mjs';
-import { pythonPath } from '../python.mjs';
+import { hasWebView2, inSandbox, pythonPath } from '../python.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -58,6 +58,10 @@ let PORT = Number(process.env.HWPX_EDITOR_PORT) || readPort(STATE_DIR);
 if (!PORT && !process.env.HWPX_EDITOR_STATE && process.argv[2] !== 'start' && process.argv[2] !== 'list') {
   const legacy = await probe(7780);
   if (legacy && path.resolve(legacy.stateDir || '') === path.resolve(ROOT)) { STATE_DIR = ROOT; PORT = 7780; }
+}
+if (inSandbox()) {
+  process.stderr.write('실패: 에디터는 샌드박스 안에서 쓸 수 없다(창이 흰 화면으로 뜬다). 다른 방법을 찾지 말고 같은 명령을 권한 승인을 받아(escalated permissions) 샌드박스 밖에서 다시 실행한다. 이어지는 edit 명령도 모두 그렇게 실행한다\n');
+  process.exit(1);
 }
 PORT ||= 7780;
 let BASE = `http://127.0.0.1:${PORT}`;
@@ -190,9 +194,10 @@ async function ensureServer() {
 
 /**
  * 에디터 앱 창(app.py, WebView2)을 연다. 한/글 단축키 Ctrl+N 계열이 되는 유일한 방법이다.
- * 파이썬이나 pywebview 가 없으면 false 를 돌려주고, 호출자가 브라우저로 연다.
+ * 파이썬, pywebview, WebView2 런타임이 없으면 false 를 돌려주고, 호출자가 브라우저로 연다.
  */
 function openAppWindow(url, docName) {
+  if (!hasWebView2()) return false;
   const py = pythonPath();
   const check = spawnSync(py, ['-c', 'import webview'], { stdio: 'ignore', windowsHide: true });
   if (check.status !== 0) return false;
@@ -419,19 +424,32 @@ switch (sub) {
       process.exit(0);
     } else if (!args.includes('--no-browser')) {
       const url = `http://localhost:${PORT}/`;
+      const openedAt = Date.now();
       // 기본은 앱 창(한/글 단축키 전부). --browser 면 브라우저 탭(Ctrl+N 계열은 Ctrl+M 으로 대신).
       if (mode !== 'browser') {                        // 다시 붙지 않은 옛 앱 창은 닫는다(창 하나만 쓴다)
         const old = aliveAppPid();
         if (old) { try { process.kill(old); } catch { /* 이미 닫힘 */ } }
       }
-      if (mode === 'browser' || !openAppWindow(url, path.basename(file))) openBrowser(url);
+      if (mode === 'browser') openBrowser(url);
+      else if (!openAppWindow(url, path.basename(file))) { out('앱 창을 쓸 수 없는 PC 라 브라우저로 연다'); openBrowser(url); }
+      else {
+        // 창은 떴는데 화면이 돌지 않으면(빈 창) 닫고 브라우저로 연다(2026-12-31 Windows 샌드박스)
+        const started = async () => (await health())?.pageAt > openedAt;
+        for (let i = 0; i < 80 && !(await started()); i++) await sleep(500);
+        if (!(await started())) {
+          const blank = aliveAppPid();
+          if (blank) { try { process.kill(blank); } catch { /* 이미 닫힘 */ } }
+          out('앱 창에 에디터가 나타나지 않아 브라우저로 연다');
+          openBrowser(url);
+        }
+      }
     }
     // 스킬 파이프라인 산출물은 서버가 rhwp 로 표 높이를 재서 보내므로(rhwp_layout.mjs) 넉넉히 기다린다.
     for (let i = 0; i < 180; i++) {
       if (readChanges().some((c) => c.source === 'open')) { out(`열림: ${file}\n에디터: http://localhost:${PORT}/`); process.exit(0); }
       await sleep(500);
     }
-    die('브라우저에서 문서가 열리지 않았다(90초). 탭을 확인한다.');
+    die('에디터 화면이 문서를 열지 못했다(90초). 사용자에게 열린 창이나 탭에 무엇이 보이는지 묻는다. 결과 파일은 그대로 있다');
     break;
   }
   case 'hold': {
@@ -444,7 +462,8 @@ switch (sub) {
     break;
   }
   case 'run': {
-    const src = args[0] === '-' || !args[0] ? fs.readFileSync(0, 'utf8') : fs.readFileSync(args[0], 'utf8');
+    const src = (args[0] === '-' || !args[0] ? fs.readFileSync(0, 'utf8') : fs.readFileSync(args[0], 'utf8')).replace(/^\uFEFF/, '');   // PowerShell 5.1 은 BOM 을 붙인다
+    if (!src.trim()) die('run <작업.json>: 고칠 내용을 JSON 배열로 적은 파일을 준다. 예: [{"tool":"find_replace","args":{"find":"옛 글","replace":"새 글","expected_count":1}}]  (도구 목록: tools, 문단 번호: outline)');
     // KS X 6101 §5.3: 본문은 NFC. 맥, 웹에서 온 NFD(자모 분리) 글자는 검색과 치환을 조용히 깨뜨린다.
     const ops = JSON.parse(src, (k, v) => (typeof v === 'string' ? v.normalize('NFC') : v));
     out((await cmd({ type: 'run', ops: Array.isArray(ops) ? ops : [ops] })).result);

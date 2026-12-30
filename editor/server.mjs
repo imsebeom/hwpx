@@ -47,6 +47,7 @@ const queue = [];              // 브라우저가 아직 안 가져간 명령
 const waiting = new Map();     // id → { resolve, timer }  (CLI 가 결과를 기다리는 중)
 let pollers = [];              // 대기 중인 브라우저 long-poll 응답
 let lastPollAt = 0;
+let lastPageAt = 0;   // 화면의 host.js 가 돌기 시작한 때(첫 요청 /api/session). 빈 창인지 cli 가 가른다
 // 서버가 뜰 때마다 새 번호. 옛 서버에서 문서를 연 브라우저 탭이 같은 포트의 새 서버에 다시 붙어 명령을 나눠 받지 못하게 한다(2026-10-30)
 const SERVER_SID = `${process.pid}-${Date.now()}`;
 let lastAppPollAt = 0;   // 앱 창(app.py, ?client=app)이 마지막으로 명령을 받으러 온 때
@@ -364,7 +365,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (p === '/api/health') {
-      return sendJson(res, 200, { ok: true, pid: process.pid, browser: Date.now() - lastPollAt < 30_000, app: Date.now() - lastAppPollAt < 30_000, session: readSession(), stateDir: STATE_DIR });
+      return sendJson(res, 200, { ok: true, pid: process.pid, browser: Date.now() - lastPollAt < 30_000, app: Date.now() - lastAppPollAt < 30_000, pageAt: lastPageAt, session: readSession(), stateDir: STATE_DIR });
     }
     if (p === '/api/cmd' && req.method === 'POST') {
       const body = await readBody(req);
@@ -383,7 +384,7 @@ const server = http.createServer(async (req, res) => {
       if (body.type === 'run') logEvent('run', { ops: summarizeOps(body.ops), ok: Boolean(result?.ok), result: clip(result?.ok ? result.result : result?.error, 400) });
       return sendJson(res, 200, result);
     }
-    if (p === '/api/session') return sendJson(res, 200, { ok: true, session: SERVER_SID });
+    if (p === '/api/session') { lastPageAt = Date.now(); return sendJson(res, 200, { ok: true, session: SERVER_SID }); }
     if (p === '/api/poll') {
       // 앱 창은 서버를 다시 띄우면 다시 붙는 것이 정상이다(cli start 가 open 을 보낸다). 브라우저 탭만 세션을 가린다
       const sid = url.searchParams.get('sid');

@@ -18,6 +18,15 @@ if (process.execPath.startsWith(CACHE + path.sep)) process.env.PATH = path.dirna
 // 작업 폴더에 놓인 python.exe 나 lxml.py 를 집지 않게, 찾고 확인하는 일은 스킬 폴더에서 한다
 const SAFE = { cwd: path.dirname(fileURLToPath(import.meta.url)), windowsHide: true };
 
+/**
+ * Codex 샌드박스 안에서 도는가. Windows 에서는 CodexSandbox* 계정으로 돌고 os.userInfo() 가 오류를 내기도 한다(0.180 실측).
+ * 그 안에서는 내려받기와 사용자 폴더 쓰기가 막히고, 에디터 앱 창(WebView2)은 흰 화면만 뜬다.
+ */
+export function inSandbox() {
+  if (process.env.CODEX_SANDBOX) return true;
+  try { return /^CodexSandbox/i.test(os.userInfo().username); } catch { return WIN; }
+}
+
 /** install.mjs 가 적어 둔 파이썬. 없거나 지워졌으면 null. */
 export function recordedPython() {
   try {
@@ -32,6 +41,19 @@ export const pythonPath = () => recordedPython() || (found ??= findPython() || (
 /** 이 파이썬에서 모듈을 모두 부를 수 있는가. */
 export const hasModules = (py, mods) =>
   spawnSync(py, ['-c', `import ${mods.join(', ')}`], { ...SAFE, stdio: 'ignore' }).status === 0;
+
+/**
+ * 에디터 앱 창을 그리는 WebView2 런타임이 있는가(Windows). 없으면 pywebview 가 말없이 옛 IE 엔진으로 바뀌어 빈 창만 뜬다.
+ * Windows 샌드박스처럼 런타임이 없는 PC 가 있다. 레지스트리 자리는 Microsoft 배포 문서와 pywebview 가 보는 곳이다.
+ */
+export function hasWebView2() {
+  if (!WIN) return true;
+  const key = 'Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+  return [`HKLM\\SOFTWARE\\WOW6432Node\\${key}`, `HKCU\\SOFTWARE\\${key}`].some((k) => {
+    const r = spawnSync('reg', ['query', k, '/v', 'pv'], { ...SAFE, encoding: 'utf8' });
+    return r.status === 0 && /REG_SZ\s+[1-9]/.test(r.stdout);
+  });
+}
 
 /**
  * PC 에 깔린 파이썬(3.10 이상)의 실제 경로. 없으면 null.

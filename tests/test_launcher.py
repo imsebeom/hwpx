@@ -98,6 +98,16 @@ class Launcher(unittest.TestCase):
         r = subprocess.run([*ps, "read", "없음.hwpx"], cwd=self.dir, env=ENV, capture_output=True)
         self.assertEqual(r.returncode, 1)
 
+    def test_editor_refuses_inside_sandbox(self):
+        # Codex 샌드박스 안에서 띄운 앱 창은 흰 화면만 나온다. 창을 띄우기 전에 멈추고 승인을 받으라고 안내한다
+        (self.dir / "home").mkdir()
+        env = {**ENV, "CODEX_SANDBOX": "seatbelt", "USERPROFILE": str(self.dir / "home"), "HOME": str(self.dir / "home")}
+        r = subprocess.run(
+            ["node", str(ROOT / "editor" / "cli.mjs"), "state"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=30
+        )
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("escalated permissions", r.stderr)
+
     def test_skill_head_is_ascii(self):
         """Windows PowerShell 의 Get-Content 는 UTF-8 한글을 깨뜨린다. 첫 안내는 깨지지 않아야 한다."""
         body = (ROOT / "SKILL.md").read_text(encoding="utf-8").split("\n---\n", 1)[1]
