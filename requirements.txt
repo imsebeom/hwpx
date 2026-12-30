@@ -1,0 +1,4 @@
+lxml
+Pillow
+# 7.0 은 저장 함수 이름이 바뀌어 create_document.py 가 멈춘다
+python-hwpx>=5.8,<7

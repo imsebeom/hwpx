@@ -58,12 +58,6 @@ def main():
         ):
             log = git("log", "--format=%s", f"{head}..FETCH_HEAD") or ""
             behind = [s for s in log.splitlines() if s]
-            editor = git(
-                "diff", "--quiet", head, "FETCH_HEAD", "--", "editor/prebuilt.json"
-            )
-            cache["editor"] = (
-                editor is None
-            )  # 차이가 있으면 git diff --quiet 가 1 을 돌려 None
         cache.update(checked=time.time(), head=head, behind=behind)
         CACHE.parent.mkdir(parents=True, exist_ok=True)
         CACHE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
@@ -76,8 +70,7 @@ def main():
     if len(behind) > 8:
         print(f"  … 외 {len(behind) - 8}건")
     print(f'받기: git -C "{SKILL}" pull')
-    if cache.get("editor"):
-        print(f'에디터도 바뀌었다. 받은 뒤: node "{SKILL / "editor" / "setup.mjs"}"')
+    print(f'받은 뒤: node "{SKILL / "install.mjs"}"')
 
 
 if __name__ == "__main__":

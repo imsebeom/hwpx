@@ -1,0 +1,81 @@
+"""설치한 사람이 쓰는 창구(hwpx.mjs)가 한국어 Windows 기본 설정(cp949)에서 도는지 본다.
+
+python tests/test_launcher.py
+"""
+
+import json
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+ENV = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
+MD = "# 통신문 — 시험 ①\n\n본문 ✅\n\n| 이름 |  | 학급 |  |\n|---|---|---|---|\n| 연락처 |  | 비고 |  |\n"
+
+
+class Launcher(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="한글 폴더 ")
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def run_cli(self, *args, ok=True):
+        r = subprocess.run(
+            ["node", str(ROOT / "hwpx.mjs"), *args],
+            cwd=self.dir, env=ENV, capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(r.returncode == 0, ok, r.stdout + r.stderr)
+        return r.stdout + r.stderr
+
+    def test_new_read_encodings(self):
+        files = {
+            "가 —.md": MD.encode(),
+            "bom.md": b"\xef\xbb\xbf" + MD.encode(),
+            "u16.md": MD.encode("utf-16"),
+            "cp949.md": "# 통신문\n\n본문\n".encode("cp949"),
+        }
+
+        def check(name):
+            (self.dir / name).write_bytes(files[name])
+            self.run_cli("new", name)
+            self.assertIn("본문", self.run_cli("read", name.replace(".md", ".hwpx")))
+
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(check, files))
+        self.assertFalse(list(self.dir.glob("*.utf8.md")))
+        self.run_cli("new", "가 —.md")
+        self.assertTrue((self.dir / "가 —_2.hwpx").exists())
+        self.run_cli("new", "가 —.md", "가 —.hwpx", ok=False)
+
+    def test_fill_steps(self):
+        (self.dir / "양식.md").write_text(MD, encoding="utf-8")
+        self.run_cli("new", "양식.md", "--template", "report")
+        self.run_cli("fill", "양식.hwpx")
+        values = json.loads((self.dir / "양식_값.json").read_text(encoding="utf-8"))
+        values["{{이름}}"] = "가온 <1번> & 나래\n둘째 줄"
+        (self.dir / "v.json").write_text(json.dumps(values), encoding="utf-8")
+        self.assertIn("확인 전", self.run_cli("fill", "양식_템플릿.hwpx", "v.json", ok=False))
+        self.run_cli("fill", "양식_템플릿.hwpx", "--approve")
+        self.run_cli("fill", "양식_템플릿.hwpx", "v.json")
+        text = self.run_cli("read", "양식_완성.hwpx")
+        self.assertIn("가온 <1번> & 나래", text)
+        self.assertIn("둘째 줄", text)
+        self.assertNotIn("{{", text)
+
+    def test_scripts_fix_output_encoding(self):
+        tracked = subprocess.run(
+            ["git", "-C", str(ROOT), "ls-files", "scripts/*.py"], capture_output=True, text=True
+        ).stdout.split()
+        self.assertTrue(tracked)
+        for p in (ROOT / rel for rel in tracked):
+            s = p.read_text(encoding="utf-8")
+            if re.search(r"^if __name__ == ", s, re.M) and "print(" in s:
+                self.assertTrue('stdout.reconfigure(encoding="utf-8")' in s, p.name)
+
+
+if __name__ == "__main__":
+    unittest.main()

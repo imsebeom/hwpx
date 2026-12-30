@@ -15,6 +15,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { readZip, writeZip } from './hwpx-zip.mjs';
+import { pythonPath } from '../python.mjs';
 
 const execFileP = promisify(execFile);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -37,7 +38,7 @@ export async function makeProxy(src, buf, stateDir) {
     }
   } catch { /* 캐시 없음 */ }
   fs.writeFileSync(orig, buf);
-  const { stdout } = await execFileP('python', [path.join(HERE, 'image_proxy.py'), orig, out, map],
+  const { stdout } = await execFileP(pythonPath(), [path.join(HERE, 'image_proxy.py'), orig, out, map],
     { timeout: 600000, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
   fs.writeFileSync(keyFile, key);
   return { buf: fs.readFileSync(out), map, ...JSON.parse(stdout.trim().split('\n').pop()), cached: false };

@@ -39,6 +39,7 @@ import { fileURLToPath } from 'node:url';
 import { readZip, fixHfFields } from './hwpx-zip.mjs';
 import { formatLog, formatOp, coalesceOps, localTime } from './log-format.mjs';
 import { restoreImages } from './image-proxy.mjs';
+import { pythonPath } from '../python.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -160,7 +161,8 @@ async function postLog(ev, data = {}) {
 const LOG = path.join(STATE_DIR, 'editor-log.jsonl');
 
 async function cmd(body) {
-  const res = await fetch(`${BASE}/api/cmd`, { method: 'POST', body: JSON.stringify(body) });
+  const res = await fetch(`${BASE}/api/cmd`, { method: 'POST', body: JSON.stringify(body) })
+    .catch((e) => (e.cause?.code === 'ECONNREFUSED' ? die('에디터가 떠 있지 않다. 먼저 start <문서.hwpx> 로 연다') : Promise.reject(e)));
   const r = await res.json();
   if (!r.ok) die(`실패: ${r.error}`);
   return r;
@@ -191,7 +193,7 @@ async function ensureServer() {
  * 파이썬이나 pywebview 가 없으면 false 를 돌려주고, 호출자가 브라우저로 연다.
  */
 function openAppWindow(url, docName) {
-  const py = process.platform === 'win32' ? 'python' : 'python3';
+  const py = pythonPath();
   const check = spawnSync(py, ['-c', 'import webview'], { stdio: 'ignore', windowsHide: true });
   if (check.status !== 0) return false;
   // 창이 여럿일 수 있으니 제목에 문서 이름과 인스턴스를 넣어 가른다
@@ -335,7 +337,7 @@ switch (sub) {
         ? [...['--theme', '--accent', '--light', '--font'].flatMap((k) => (opt(k) ? [k, opt(k)] : [])), ...(args.includes('--no-layout') ? ['--no-layout'] : [])]
         : (opt('--template') ? ['--template', opt('--template')] : []);
       const script = path.join(HERE, '..', 'scripts', design ? 'md2hwpx_design.py' : 'md2hwpx.py');
-      const py = process.platform === 'win32' ? 'python' : 'python3';
+      const py = pythonPath();
       const r = spawnSync(py, [script, file, '-o', built, ...extra], { encoding: 'utf8', windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
       if (r.status !== 0 || !fs.existsSync(built)) die(`md 변환 실패: ${(r.stderr || r.stdout || '').slice(-800)}`);
       out(`md → ${path.basename(built)} (${design ? 'md2hwpx_design' : 'md2hwpx'})`);
@@ -624,7 +626,7 @@ switch (sub) {
     fs.writeFileSync(before, fix.buf);
     const result = nextVersion(s.source);
     const argv = rest.map((a) => a.replaceAll('{in}', before).replaceAll('{out}', result));
-    const py = process.platform === 'win32' ? 'python' : 'python3';
+    const py = pythonPath();
     const run = spawnSync(py, [script, ...argv], { encoding: 'utf8', windowsHide: true, cwd: process.cwd(), env: { ...process.env, PYTHONIOENCODING: 'utf-8' } });
     if (run.stdout?.trim()) out(run.stdout.trim().split('\n').slice(-20).join('\n'));
     if (run.status !== 0 || !fs.existsSync(result)) {
