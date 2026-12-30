@@ -66,6 +66,15 @@ class Launcher(unittest.TestCase):
         self.assertIn("둘째 줄", text)
         self.assertNotIn("{{", text)
 
+    def test_ignores_files_in_work_folder(self):
+        for name in ("lxml.py", "validate.py"):
+            (self.dir / name).write_text("raise SystemExit('작업 폴더 파일이 실행됐다')", encoding="utf-8")
+        (self.dir / "python.exe").write_bytes(b"")
+        self.assertIn("usage", self.run_cli("py", "validate.py", "--help"))
+        (self.dir / "내것.py").write_text("import hwpx_helpers; print('내 스크립트')", encoding="utf-8")
+        (self.dir / "lxml.py").unlink()
+        self.assertIn("내 스크립트", self.run_cli("py", "내것.py"))
+
     def test_scripts_fix_output_encoding(self):
         tracked = subprocess.run(
             ["git", "-C", str(ROOT), "ls-files", "scripts/*.py"], capture_output=True, text=True

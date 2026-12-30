@@ -172,8 +172,9 @@ function cmdEdit(args) {
 
 function cmdPy(args) {
   if (!args[0]) die(HELP);
+  // 이름만 주면 scripts/ 의 도구가 먼저다(작업 폴더에 같은 이름의 파일이 있어도)
   const own = path.join(SCRIPTS, path.basename(args[0]));
-  const script = fs.existsSync(args[0]) ? args[0] : own;
+  const script = fs.existsSync(own) && path.basename(args[0]) === args[0] ? own : path.resolve(args[0]);
   if (!fs.existsSync(script)) die(`스크립트가 없다: ${args[0]}`);
   const r = spawnSync(pythonPath(), [script, ...args.slice(1)], { env, stdio: 'inherit' });
   process.exitCode = r.status ?? 1;

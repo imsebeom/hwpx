@@ -23,7 +23,7 @@ function fail(what, next) {
   console.log(`\n설치 실패: ${what}\n다음에 할 일: ${next}\n그다음 다시 실행: node "${path.join(HERE, 'install.mjs')}"`);
   process.exit(1);
 }
-const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true, env: { ...process.env, PYTHONUTF8: '1' }, ...opts });
+const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { cwd: HERE, encoding: 'utf8', windowsHide: true, env: { ...process.env, PYTHONUTF8: '1' }, ...opts });
 const tail = (r) => ((r.stderr || '') + (r.stdout || '') + (r.error?.message || '')).trim().split('\n').slice(-6).join('\n');
 
 step('1/4 실행 환경');
