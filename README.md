@@ -8,30 +8,41 @@ HWPX(한컴오피스 한글 개방형 문서) 생성, 편집, 병합을 위한 C
 
 ## 설치
 
-[Node.js](https://nodejs.org) 22 이상과 [파이썬](https://www.python.org) 3.10 이상이 필요합니다. 나머지는 설치 명령이 받습니다.
+미리 설치할 것은 없습니다. Node.js 22 이상이나 파이썬 3.10 이상이 없으면 관리자 권한 없이 사용자 폴더(`~/.cache/hwpx-skill`)에 전용으로 받아 씁니다.
 
 **AI 에게 맡기기** — 아래 글을 그대로 붙여 넣으세요.
 
 ```text
 https://github.com/imsebeom/hwpx 스킬을 설치해 줘.
 1. 저장소를 스킬 폴더에 git clone 한다. Claude Code 는 ~/.claude/skills/hwpx, Codex 는 ~/.codex/skills/hwpx 이다.
-2. 그 폴더에서 node install.mjs 를 실행한다(샌드박스라면 권한 승인을 받아 밖에서). pip 나 다른 설치 명령을 따로 만들지 않는다.
-3. "설치 실패" 가 나오면 출력된 「다음에 할 일」만 하고 2번을 다시 한다.
+2. 그 폴더에서 아래 명령을 실행한다(샌드박스라면 권한 승인을 받아 밖에서). pip 나 다른 설치 명령을 따로 만들지 않는다.
+   Windows: powershell -ExecutionPolicy Bypass -File hwpx.ps1 install
+   macOS, Linux: sh hwpx.sh install
+3. "설치 실패" 나 "INSTALL FAILED" 가 나오면 출력된 「다음에 할 일」만 하고 2번을 다시 한다.
 4. "설치 완료" 가 나오면 AI 프로그램을 새로 열라고 나에게 알려 준다.
 ```
 
 **직접 설치하기** (Codex 는 `.claude` 를 `.codex` 로 바꿉니다)
 
-```bash
-git clone https://github.com/imsebeom/hwpx.git ~/.claude/skills/hwpx
-node ~/.claude/skills/hwpx/install.mjs
+```powershell
+# Windows PowerShell
+git clone https://github.com/imsebeom/hwpx.git "$HOME\.claude\skills\hwpx"
+powershell -ExecutionPolicy Bypass -File "$HOME\.claude\skills\hwpx\hwpx.ps1" install
 ```
 
-`install.mjs` 는 파이썬 꾸러미를 확인해 없으면 전용 가상 환경(`~/.cache/hwpx-skill/venv`)에 받고, 에디터(17MB)를 받은 뒤, 시험 문서를 만들어 봅니다. 여러 번 돌려도 됩니다. 파일만 복사하고 이 명령을 빠뜨려도 스킬을 처음 쓸 때 스스로 설치합니다.
+```bash
+# macOS, Linux
+git clone https://github.com/imsebeom/hwpx.git ~/.claude/skills/hwpx
+sh ~/.claude/skills/hwpx/hwpx.sh install
+```
+
+git 이 없으면 [압축 파일](https://github.com/imsebeom/hwpx/archive/refs/heads/main.zip)을 받아 같은 폴더에 풀어도 됩니다.
+
+설치 명령은 파이썬 꾸러미를 확인해 없으면 전용 가상 환경(`~/.cache/hwpx-skill/venv`)에 받고, 에디터(17MB)를 받은 뒤, 시험 문서를 만들어 봅니다. 여러 번 돌려도 됩니다. 파일만 복사하고 이 명령을 빠뜨려도 스킬을 처음 쓸 때 스스로 설치합니다.
 
 ## 사용법
 
-설치한 폴더에서 `node hwpx.mjs <명령>` 으로 씁니다. AI 에게 말로 시켜도 같은 명령을 씁니다.
+설치한 폴더에서 `node hwpx.mjs <명령>` 으로 씁니다(Node.js 가 없으면 `powershell -ExecutionPolicy Bypass -File hwpx.ps1 <명령>`, `sh hwpx.sh <명령>`). AI 에게 말로 시켜도 같은 명령을 씁니다.
 
 | 명령 | 하는 일 |
 |---|---|

@@ -13,6 +13,11 @@ Windows PowerShell must read every file of this skill with `Get-Content -Encodin
 
 Run everything through one launcher. SKILL_DIR is the folder that contains this SKILL.md; use its real path.
 
+**If `node` is not found or is older than 22**, replace `node "SKILL_DIR/hwpx.mjs"` in every command with the line for your system. It downloads Node.js and Python by itself, without admin rights:
+
+- Windows: `powershell -ExecutionPolicy Bypass -File "SKILL_DIR/hwpx.ps1"`
+- macOS, Linux: `sh "SKILL_DIR/hwpx.sh"`
+
 | Request | Command |
 |---|---|
 | Create a document | write a Markdown file, then `node "SKILL_DIR/hwpx.mjs" new draft.md` (official letter: `--template gonmun`, report: `--template report`) |
@@ -23,7 +28,7 @@ Run everything through one launcher. SKILL_DIR is the folder that contains this 
 | Run another tool in scripts/ or your own build script | `node "SKILL_DIR/hwpx.mjs" py X.py args` |
 
 - For the requests in this table the command is enough. Go on to the workflows below only when the table does not cover the request.
-- The first run installs what it needs (1-2 minutes, needs network and write access to the user folder). In a sandbox such as Codex, ask for approval and run it outside the sandbox. Do not invent `pip install` commands.
+- The first run installs what it needs, Python included (1-2 minutes, needs network and write access to the user folder). In a sandbox such as Codex, run the first command with escalated permissions right away; the sandbox blocks the downloads. Do not invent `pip install` commands.
 - If a command fails, do what its message says and run the same command again. Do not unzip the document or edit its XML by hand.
 - Below, `python3 "${CLAUDE_SKILL_DIR}/scripts/X.py" args` means `node "SKILL_DIR/hwpx.mjs" py X.py args`. On Windows `python3` is often only a Microsoft Store stub.
 
@@ -45,6 +50,7 @@ ${CLAUDE_SKILL_DIR}/
 ├── SKILL.md
 ├── install.mjs               # ★ 설치 한 번에: 파이썬 꾸러미, 에디터, 시험 문서까지
 ├── hwpx.mjs                  # ★ 실행 창구: new, read, check, fill, edit, py
+├── hwpx.ps1, hwpx.sh         # Node 가 없는 PC 의 창구: 전용 Node 를 받아 hwpx.mjs 를 부른다(ASCII 로만 쓴다)
 ├── python.mjs                # 쓸 파이썬을 정한다(install.mjs, hwpx.mjs, editor/cli.mjs 공용)
 ├── requirements.txt
 ├── scripts/
