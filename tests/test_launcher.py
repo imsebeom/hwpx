@@ -53,7 +53,7 @@ class Launcher(unittest.TestCase):
 
     def test_fill_steps(self):
         (self.dir / "양식.md").write_text(MD, encoding="utf-8")
-        self.run_cli("new", "양식.md", "--template", "report")
+        self.run_cli("new", "양식.md")  # 기본 디자인은 첫 표가 제목 상자다
         self.run_cli("fill", "양식.hwpx")
         values = json.loads((self.dir / "양식_값.json").read_text(encoding="utf-8"))
         values["{{이름}}"] = "가온 <1번> & 나래\n둘째 줄"
@@ -74,6 +74,20 @@ class Launcher(unittest.TestCase):
         (self.dir / "내것.py").write_text("import hwpx_helpers; print('내 스크립트')", encoding="utf-8")
         (self.dir / "lxml.py").unlink()
         self.assertIn("내 스크립트", self.run_cli("py", "내것.py"))
+
+    def test_fill_names_differ_between_tables(self):
+        (self.dir / "두표.md").write_text(MD + "\n글\n\n" + MD.split("\n\n", 2)[2], encoding="utf-8")
+        self.run_cli("new", "두표.md", "--template", "report")
+        self.run_cli("fill", "두표.hwpx")
+        names = json.loads((self.dir / "두표_값.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(names), 8)
+        self.assertIn("{{이름_2}}", names)
+
+    def test_skill_head_is_ascii(self):
+        """Windows PowerShell 의 Get-Content 는 UTF-8 한글을 깨뜨린다. 첫 안내는 깨지지 않아야 한다."""
+        body = (ROOT / "SKILL.md").read_text(encoding="utf-8").split("\n---\n", 1)[1]
+        head = body.split("# HWPX 통합 문서 스킬")[0]
+        self.assertTrue(head.isascii() and "hwpx.mjs" in head)
 
     def test_scripts_fix_output_encoding(self):
         tracked = subprocess.run(

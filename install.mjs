@@ -19,7 +19,12 @@ const REQUIRED = ['lxml', 'PIL', 'hwpx'];
 const notes = [];
 
 const step = (s) => console.log(`\n[${s}]`);
+// Codex 같은 샌드박스는 작업 폴더 밖과 .agents, .codex 아래 쓰기를 막는다. 네트워크 탓으로 읽히지 않게 가른다
+const DENIED = /EPERM|EACCES|PermissionError|WinError 5|Access is denied|액세스가 거부/;
+const APPROVE = '샌드박스가 쓰기를 막았다. 사용자에게 권한 승인을 받아 샌드박스 밖에서 실행한다';
+process.on('uncaughtException', (e) => fail(e.message, '오류를 https://github.com/imsebeom/hwpx/issues 에 올린다'));
 function fail(what, next) {
+  if (DENIED.test(what)) next = APPROVE;
   console.log(`\n설치 실패: ${what}\n다음에 할 일: ${next}\n그다음 다시 실행: node "${path.join(HERE, 'install.mjs')}"`);
   process.exit(1);
 }
@@ -59,8 +64,12 @@ if (!hasModules(py, ['webview'])) notes.push('에디터는 앱 창 대신 브라
 
 step('3/4 에디터');
 const setup = run(process.execPath, [path.join(HERE, 'editor', 'setup.mjs')]);
-if (setup.status !== 0) fail(`에디터를 받지 못했다\n${tail(setup)}`, 'github.com 에 접속되는지 확인한다');
-console.log(setup.stdout.trim().split('\n').at(-1));
+if (setup.status === 0) console.log(setup.stdout.trim().split('\n').at(-1));
+else {   // 에디터가 없어도 만들기, 읽기, 채우기는 된다
+  const why = tail(setup);
+  console.log(`받지 못했다: ${why.split('\n').at(-1)}`);
+  notes.push(`에디터(edit 명령)는 아직 쓸 수 없다. ${DENIED.test(why + setup.stdout) ? APPROVE : 'github.com 에 접속되는지 확인하고 다시 실행한다'}: node "${path.join(HERE, 'install.mjs')}"`);
+}
 
 step('4/4 시험 문서');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hwpx-install-'));
@@ -79,6 +88,6 @@ if (pdf.status !== 0) notes.push(`PDF 미리보기는 아직 안 된다: ${tail(
 console.log('만들기, 읽기 정상');
 
 const inSkills = /[\\/]\.(claude|codex|agents)[\\/]skills[\\/]/.test(HERE + path.sep);
-if (!inSkills) notes.push('이 폴더는 스킬 폴더가 아니라 AI 가 자동으로 찾지 못한다. Claude Code 는 ~/.claude/skills/hwpx, Codex 는 ~/.agents/skills/hwpx 에 둔다');
+if (!inSkills) notes.push('이 폴더는 스킬 폴더가 아니라 AI 가 자동으로 찾지 못한다. Claude Code 는 ~/.claude/skills/hwpx, Codex 는 ~/.codex/skills/hwpx 에 둔다');
 for (const n of notes) console.log(`참고: ${n}`);
 console.log(`\n설치 완료\n사용법: node "${cli}" help`);

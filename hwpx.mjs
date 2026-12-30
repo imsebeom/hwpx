@@ -18,7 +18,7 @@ const HELP = `사용법: ${SELF} <명령> …
       --template gonmun|report|minutes|proposal|government|base   공문, 보고서 등 서식으로 만들 때
   read <문서.hwpx|.hwp>                  표까지 글자로 읽는다
   check <문서.hwpx>                      파일이 온전한지 검사한다
-  fill <양식.hwpx> [--table 번호]        1단계: 채울 자리를 표시한 템플릿, 미리보기, 값 파일을 만든다
+  fill <양식.hwpx> [--table 번호]        1단계(표를 고르지 않으면 모든 표): 채울 자리를 표시한 템플릿, 미리보기, 값 파일을 만든다
   fill <템플릿.hwpx> --approve           2단계: 사용자가 미리보기를 보고 좋다고 한 뒤에만 실행한다
   fill <템플릿.hwpx> <값.json> [결과]     3단계: 값을 채운다
   edit <문서.hwpx|.hwp>                  에디터로 연다. 열린 뒤에는 edit run|changes|outline|save|stop …
@@ -136,7 +136,11 @@ function cmdFill(args) {
   if (!files[1]) {
     if (fs.existsSync(gate)) die(`이미 템플릿이다. 사용자가 확인했으면 --approve, 승인했으면 값 파일을 준다: ${doc}`);
     const tpl = output(null, doc.replace(/\.hwpx$/i, '_템플릿.hwpx'));
-    const made = must('form_gate.py', ['make', doc, tpl, ...flags]);
+    let made;
+    try { made = must('form_gate.py', ['make', doc, tpl, ...(flags.includes('--table') ? [] : ['--table', 'all']), ...flags]); } catch (e) {
+      if (fs.existsSync(tpl)) fs.unlinkSync(tpl);   // 자리를 하나도 못 찾은 템플릿은 남기지 않는다
+      throw e;
+    }
     const { placeholders } = JSON.parse(fs.readFileSync(`${tpl}.gate.json`, 'utf8'));
     const values = output(null, tpl.replace(/_템플릿(_\d+)?\.hwpx$/, '_값$1.json'));
     fs.writeFileSync(values, JSON.stringify(Object.fromEntries(placeholders.map((k) => [k, ''])), null, 2));
@@ -180,6 +184,20 @@ function cmdPy(args) {
   process.exitCode = r.status ?? 1;
 }
 
+/**
+ * 처음 쓸 때 스스로 설치한다. Codex 의 설치 스킬은 파일만 복사하고 끝나 install.mjs 를 돌리지 않는다.
+ * 설치 출력은 stderr 로 보내 read 의 결과와 섞이지 않게 한다.
+ */
+function installIfNeeded(command) {
+  const python = recordedPython() || hasModules(pythonPath(), ['lxml', 'PIL', 'hwpx']);
+  const editor = command !== 'edit' || fs.existsSync(path.join(HERE, 'editor', 'studio-dist', 'index.html'));
+  if (python && editor) return;
+  process.stderr.write('처음 한 번 설치한다(1~2분). 끝나면 요청한 명령을 이어서 한다.\n');
+  const r = spawnSync(process.execPath, [path.join(HERE, 'install.mjs')], { stdio: ['ignore', 2, 2] });
+  if (r.status !== 0) die('설치하지 못해 명령을 실행하지 않았다(위의 「다음에 할 일」을 먼저 한다)');
+  if (command === 'edit' && !fs.existsSync(path.join(HERE, 'editor', 'studio-dist', 'index.html'))) die('에디터를 받지 못했다(위의 「참고」를 본다)');
+}
+
 const [name, ...rest] = process.argv.slice(2);
 const cmd = { new: cmdNew, read: cmdRead, check: cmdCheck, fill: cmdFill, edit: cmdEdit, py: cmdPy }[name];
 try {
@@ -187,7 +205,7 @@ try {
     say(HELP);
     if (name && !/^(-h|--help|help)$/.test(name)) die(`모르는 명령: ${name}`);
   } else {
-    if (!recordedPython() && !hasModules(pythonPath(), ['lxml', 'PIL', 'hwpx'])) die(`아직 설치하지 않았다. 먼저 실행: node "${path.join(HERE, 'install.mjs')}"`);
+    installIfNeeded(name);
     cmd(rest);
   }
 } catch (e) {

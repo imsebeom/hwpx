@@ -14,20 +14,20 @@ HWPX(한컴오피스 한글 개방형 문서) 생성, 편집, 병합을 위한 C
 
 ```text
 https://github.com/imsebeom/hwpx 스킬을 설치해 줘.
-1. 저장소를 스킬 폴더에 git clone 한다. Claude Code 는 ~/.claude/skills/hwpx, Codex 는 ~/.agents/skills/hwpx 이다.
-2. 그 폴더에서 node install.mjs 를 실행한다. pip 나 다른 설치 명령을 따로 만들지 않는다.
+1. 저장소를 스킬 폴더에 git clone 한다. Claude Code 는 ~/.claude/skills/hwpx, Codex 는 ~/.codex/skills/hwpx 이다.
+2. 그 폴더에서 node install.mjs 를 실행한다(샌드박스라면 권한 승인을 받아 밖에서). pip 나 다른 설치 명령을 따로 만들지 않는다.
 3. "설치 실패" 가 나오면 출력된 「다음에 할 일」만 하고 2번을 다시 한다.
 4. "설치 완료" 가 나오면 AI 프로그램을 새로 열라고 나에게 알려 준다.
 ```
 
-**직접 설치하기** (Codex 는 `.claude` 를 `.agents` 로 바꿉니다)
+**직접 설치하기** (Codex 는 `.claude` 를 `.codex` 로 바꿉니다)
 
 ```bash
 git clone https://github.com/imsebeom/hwpx.git ~/.claude/skills/hwpx
 node ~/.claude/skills/hwpx/install.mjs
 ```
 
-`install.mjs` 는 파이썬 꾸러미를 확인해 없으면 전용 가상 환경(`~/.cache/hwpx-skill/venv`)에 받고, 에디터(17MB)를 받은 뒤, 시험 문서를 만들어 봅니다. 여러 번 돌려도 됩니다.
+`install.mjs` 는 파이썬 꾸러미를 확인해 없으면 전용 가상 환경(`~/.cache/hwpx-skill/venv`)에 받고, 에디터(17MB)를 받은 뒤, 시험 문서를 만들어 봅니다. 여러 번 돌려도 됩니다. 파일만 복사하고 이 명령을 빠뜨려도 스킬을 처음 쓸 때 스스로 설치합니다.
 
 ## 사용법
 

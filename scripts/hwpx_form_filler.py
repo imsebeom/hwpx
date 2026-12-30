@@ -290,7 +290,10 @@ class HwpxFormFiller:
     # =========================================================================
 
     def set_placeholders(
-        self, table_index: int = 0, mapping: Optional[Dict[Tuple[int, int], str]] = None
+        self,
+        table_index: int = 0,
+        mapping: Optional[Dict[Tuple[int, int], str]] = None,
+        used_names: Optional[set] = None,
     ) -> Dict[str, Tuple[int, int]]:
         """
         내용 셀에 플레이스홀더 배치
@@ -298,13 +301,14 @@ class HwpxFormFiller:
         Args:
             table_index: 테이블 인덱스
             mapping: {(행,열): "플레이스홀더명"} - None이면 자동 생성
+            used_names: 이미 쓴 이름. 여러 표에 놓을 때 같은 set 을 넘겨 이름이 겹치지 않게 한다
 
         Returns:
             {"{{플레이스홀더명}}": (행,열)} 매핑
         """
         analysis = self.analyze_table_structure(table_index)
         placeholders = {}
-        used_names = set()
+        used_names = set() if used_names is None else used_names
         cell_data = {}
 
         for row_idx, col_idx, current_text in analysis["content_cells"]:

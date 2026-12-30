@@ -4,28 +4,34 @@ description: "HWPX 문서(.hwpx) 생성·읽기·편집 통합 스킬. '한글 �
 allowed-tools: Bash(python3 *), Bash(node *), Read, Write, Glob, Grep
 ---
 
+# HWPX skill
+
+## START HERE (this part is ASCII on purpose)
+
+If the Korean text below looks garbled, the file was read with the wrong encoding. Do not guess from garbled text.
+Windows PowerShell must read every file of this skill with `Get-Content -Encoding UTF8 <file>`.
+
+Run everything through one launcher. SKILL_DIR is the folder that contains this SKILL.md; use its real path.
+
+| Request | Command |
+|---|---|
+| Create a document | write a Markdown file, then `node "SKILL_DIR/hwpx.mjs" new draft.md` (official letter: `--template gonmun`, report: `--template report`) |
+| Read .hwpx or .hwp | `node "SKILL_DIR/hwpx.mjs" read file.hwpx` |
+| Fill in a form | `node "SKILL_DIR/hwpx.mjs" fill form.hwpx`, show the preview and STOP to ask the user, then run the next command it prints |
+| Open or edit in the editor | `node "SKILL_DIR/hwpx.mjs" edit file.hwpx`, then `edit run`, `edit changes`, `edit save` |
+| Check a file | `node "SKILL_DIR/hwpx.mjs" check file.hwpx` |
+| Run another tool in scripts/ or your own build script | `node "SKILL_DIR/hwpx.mjs" py X.py args` |
+
+- For the requests in this table the command is enough. Go on to the workflows below only when the table does not cover the request.
+- The first run installs what it needs (1-2 minutes, needs network and write access to the user folder). In a sandbox such as Codex, ask for approval and run it outside the sandbox. Do not invent `pip install` commands.
+- If a command fails, do what its message says and run the same command again. Do not unzip the document or edit its XML by hand.
+- Below, `python3 "${CLAUDE_SKILL_DIR}/scripts/X.py" args` means `node "SKILL_DIR/hwpx.mjs" py X.py args`. On Windows `python3` is often only a Microsoft Store stub.
+
 # HWPX 통합 문서 스킬
 
 HWPX는 한컴오피스 한글의 개방형 문서 포맷이다. **ZIP 패키지 + XML 파트** 구조.
-
-## 🔑 실행 방법 (먼저 읽는다)
-
-**명령은 모두 `node "${CLAUDE_SKILL_DIR}/hwpx.mjs"` 로 부른다.** 파이썬 경로, 한글 인코딩, 후처리, 검증을 안에서 처리한다.
-`${CLAUDE_SKILL_DIR}` 는 이 SKILL.md 가 있는 폴더다. 변수가 비어 있으면 그 폴더의 실제 경로로 바꿔 쓴다.
-「아직 설치하지 않았다」가 나오면 `node "${CLAUDE_SKILL_DIR}/install.mjs"` 를 한 번 돌리고, 출력 끝의 「다음에 할 일」을 그대로 따른다.
-
-| 요청 | 명령(`node "${CLAUDE_SKILL_DIR}/hwpx.mjs"` 뒤에) |
-|---|---|
-| 새 문서 만들기 | 원고를 md 로 쓴 뒤 `new 원고.md` (공문, 보고서는 `--template gonmun`, `--template report`) |
-| 읽기(hwpx, hwp) | `read 문서.hwpx` |
-| 양식에 값 채우기 | `fill 양식.hwpx` → 미리보기를 보여 주고 **멈춰서 묻는다** → `fill 템플릿 --approve` → `fill 템플릿 값.json` |
-| 열어서 보여 주기, 고치기 | `edit 문서.hwpx`, 열린 뒤에는 `edit run`, `edit changes`, `edit save` |
-| 파일 검사 | `check 문서.hwpx` |
-| 그 밖의 도구 | `py <스크립트.py> 인자…` |
-
-🔴 **아래 본문의 `python3 "${CLAUDE_SKILL_DIR}/scripts/X.py" 인자` 는 `node "${CLAUDE_SKILL_DIR}/hwpx.mjs" py X.py 인자` 로 바꿔 실행한다.**
-Windows 의 `python3` 은 Microsoft Store 안내만 띄우고 실행되지 않는 일이 많다. 직접 쓴 빌드 스크립트도 `py 내스크립트.py` 로 돌리면 `hwpx_helpers` 를 바로 import 할 수 있다.
-표에 있는 요청은 표의 명령으로 끝낸다. 표로 안 되는 일만 아래 워크플로우로 간다.
+`${CLAUDE_SKILL_DIR}` 는 이 SKILL.md 가 있는 폴더다. 위 표의 요청은 표의 명령으로 끝내고, 표로 안 되는 일만 아래 워크플로우로 간다.
+직접 쓴 빌드 스크립트를 `hwpx.mjs py 내스크립트.py` 로 돌리면 `hwpx_helpers` 를 바로 import 할 수 있다.
 
 ## 새 버전 확인
 

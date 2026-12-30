@@ -386,13 +386,24 @@ def _pdf_pages(pdftoppm_exe: str, pdf_path: str) -> Optional[int]:
 # ---------------------------------------------------------------------------
 
 
-def make_template(source: str, output: str, table_index: int = 0) -> Dict[str, Any]:
-    """원본 양식의 표 내용 셀을 {{레이블}} 플레이스홀더로 바꾼 템플릿을 만든다."""
+def make_template(
+    source: str, output: str, table_index: Optional[int] = 0
+) -> Dict[str, Any]:
+    """원본 양식의 표 내용 셀을 {{레이블}} 플레이스홀더로 바꾼 템플릿을 만든다.
+
+    table_index 가 None 이면 모든 표를 본다(첫 표가 제목 상자인 양식이 많다).
+    """
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from hwpx_form_filler import HwpxFormFiller
 
     with HwpxFormFiller(source) as form:
-        placeholders = form.set_placeholders(table_index=table_index)
+        if table_index is None:
+            placeholders, used = {}, set()
+            for t in range(len(form.get_tables())):
+                found = form.set_placeholders(table_index=t, used_names=used)
+                placeholders.update({ph: (t, *rc) for ph, rc in found.items()})
+        else:
+            placeholders = form.set_placeholders(table_index=table_index)
         form.save(output)
 
     data = record_template(output, source=source)
@@ -462,7 +473,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("make", help="표 내용 셀을 플레이스홀더로 바꾼 템플릿 생성")
     p.add_argument("source")
     p.add_argument("output")
-    p.add_argument("--table", type=int, default=0)
+    p.add_argument(
+        "--table",
+        type=lambda v: None if v == "all" else int(v),
+        default=0,
+        help="표 번호(0부터) 또는 all",
+    )
 
     p = sub.add_parser("preview", help="PDF/PNG 미리보기 생성")
     p.add_argument("hwpx")
