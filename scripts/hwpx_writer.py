@@ -102,6 +102,11 @@ LINE_SPACING_WIDE = 200     # 넓은 간격 - 제목, 강조 문단
 
 
 if __name__ == "__main__":
+    import sys
+
+    # 한국어 Windows 의 기본 출력(cp949)은 「—」, 「✅」에서 죽는다
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     # 테스트: 줄간격 XML 출력
     print("=== 기본 줄간격 (160) ===")
     print(create_line_spacing_xml(160))
