@@ -23,9 +23,27 @@ Run everything through one launcher. SKILL_DIR is the folder that contains this 
 | Create a document | write a Markdown file, then `node "SKILL_DIR/hwpx.mjs" new draft.md` (official letter: `--template gonmun`, report: `--template report`) |
 | Read .hwpx or .hwp | `node "SKILL_DIR/hwpx.mjs" read file.hwpx` |
 | Fill in a form | `node "SKILL_DIR/hwpx.mjs" fill form.hwpx`, show the preview and STOP to ask the user, then run the next command it prints |
-| Open or edit in the editor | `node "SKILL_DIR/hwpx.mjs" edit file.hwpx`, then `edit run`, `edit changes`, `edit save` |
+| Open or edit in the editor | see "Edit in the editor" below |
 | Check a file | `node "SKILL_DIR/hwpx.mjs" check file.hwpx` |
 | Run another tool in scripts/ or your own build script | `node "SKILL_DIR/hwpx.mjs" py X.py args` |
+
+**Edit in the editor.** In a sandbox such as Codex, run EVERY `edit` command with escalated permissions; inside the sandbox the editor window stays blank.
+
+1. `node "SKILL_DIR/hwpx.mjs" edit file.hwpx` opens the window and waits until the document is loaded. Do not start other `edit` commands before it ends.
+2. `node "SKILL_DIR/hwpx.mjs" edit outline` prints the text with paragraph numbers (`p3`) and table cells (`T1r0c1`).
+3. Write the changes to a UTF-8 file such as `ops.json`, then `node "SKILL_DIR/hwpx.mjs" edit run ops.json`. If one change fails, none is applied.
+
+```json
+[
+  {"tool": "find_replace", "args": {"find": "old text", "replace": "new text", "expected_count": 1}},
+  {"tool": "replace_paragraph", "args": {"para": 3, "text": "new paragraph text"}},
+  {"tool": "insert_paragraphs", "args": {"after_para": 5, "texts": ["one more paragraph"]}},
+  {"tool": "set_cell", "args": {"table": "T1", "row": 1, "col": 2, "text": "new cell text"}}
+]
+```
+
+4. `node "SKILL_DIR/hwpx.mjs" edit save` saves a new copy and prints its path. The original is never overwritten.
+5. When the user speaks again, run `edit changes` first to see what they changed by hand. `edit tools` lists all tools.
 
 - For the requests in this table the command is enough. Go on to the workflows below only when the table does not cover the request.
 - The first run installs what it needs, Python included (1-2 minutes, needs network and write access to the user folder). In a sandbox such as Codex, run the first command with escalated permissions right away; the sandbox blocks the downloads. Do not invent `pip install` commands.
