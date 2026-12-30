@@ -122,7 +122,9 @@ def cli_path():
         else:
             with tarfile.open(pkg) as t:
                 member = next(
-                    m for m in t.getmembers() if os.path.basename(m.name) == exe
+                    m
+                    for m in t.getmembers()
+                    if m.isfile() and os.path.basename(m.name) == exe  # 같은 이름의 폴더도 들어 있다
                 )
                 data = t.extractfile(member).read()
         os.makedirs(os.path.dirname(dest), exist_ok=True)
