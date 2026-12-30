@@ -8,6 +8,7 @@
 """
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -70,7 +71,8 @@ def main():
     if len(behind) > 8:
         print(f"  … 외 {len(behind) - 8}건")
     print(f'받기: git -C "{SKILL}" pull')
-    print(f'받은 뒤: node "{SKILL / "install.mjs"}"')
+    launcher = os.environ.get("HWPX_SELF") or f'node "{SKILL / "hwpx.mjs"}"'
+    print(f"받은 뒤: {launcher} install")
 
 
 if __name__ == "__main__":

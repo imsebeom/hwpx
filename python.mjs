@@ -11,6 +11,10 @@ import { fileURLToPath } from 'node:url';
 export const CACHE = path.join(os.homedir(), '.cache', 'hwpx-skill');
 export const PYTHON_FILE = path.join(CACHE, 'python.txt');
 const WIN = process.platform === 'win32';
+/** 안내에 찍을 실행 명령. Node 를 따로 받은 PC 에서는 hwpx.ps1, hwpx.sh 가 자기 이름을 넘긴다. */
+export const SELF = process.env.HWPX_SELF || `node "${path.join(path.dirname(fileURLToPath(import.meta.url)), 'hwpx.mjs')}"`;
+// 따로 받은 Node 는 PATH 에 없다. 파이썬 스크립트가 node, npm 을 이름으로 부르므로 앞에 넣는다
+if (process.execPath.startsWith(CACHE + path.sep)) process.env.PATH = path.dirname(process.execPath) + path.delimiter + (process.env.PATH ?? '');
 // 작업 폴더에 놓인 python.exe 나 lxml.py 를 집지 않게, 찾고 확인하는 일은 스킬 폴더에서 한다
 const SAFE = { cwd: path.dirname(fileURLToPath(import.meta.url)), windowsHide: true };
 

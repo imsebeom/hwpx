@@ -7,11 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { hasModules, pythonPath, recordedPython } from './python.mjs';
+import { SELF, hasModules, pythonPath, recordedPython } from './python.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPTS = path.join(HERE, 'scripts');
-const SELF = `node "${path.join(HERE, 'hwpx.mjs')}"`;
 const HELP = `사용법: ${SELF} <명령> …
 
   new <원고.md> [결과.hwpx]              마크다운으로 새 문서를 만든다(학습지, 안내문 등 기본 디자인)
@@ -23,6 +22,7 @@ const HELP = `사용법: ${SELF} <명령> …
   fill <템플릿.hwpx> <값.json> [결과]     3단계: 값을 채운다
   edit <문서.hwpx|.hwp>                  에디터로 연다. 열린 뒤에는 edit run|changes|outline|save|stop …
                                          (명령 전체는 references/editor-mode.md)
+  install                                필요한 것을 설치한다(처음 쓸 때 저절로 한다)
   py <스크립트.py> [인자…]               scripts/ 의 도구나 직접 쓴 빌드 스크립트를 실행한다
 
 결과 이름을 주지 않으면 원본 옆에 만들고, 같은 이름이 있으면 _2, _3 을 붙인다(덮어쓰지 않는다).`;
@@ -184,6 +184,10 @@ function cmdPy(args) {
   process.exitCode = r.status ?? 1;
 }
 
+function cmdInstall() {
+  process.exitCode = spawnSync(process.execPath, [path.join(HERE, 'install.mjs')], { stdio: 'inherit' }).status ?? 1;
+}
+
 /**
  * 처음 쓸 때 스스로 설치한다. Codex 의 설치 스킬은 파일만 복사하고 끝나 install.mjs 를 돌리지 않는다.
  * 설치 출력은 stderr 로 보내 read 의 결과와 섞이지 않게 한다.
@@ -199,13 +203,13 @@ function installIfNeeded(command) {
 }
 
 const [name, ...rest] = process.argv.slice(2);
-const cmd = { new: cmdNew, read: cmdRead, check: cmdCheck, fill: cmdFill, edit: cmdEdit, py: cmdPy }[name];
+const cmd = { install: cmdInstall, new: cmdNew, read: cmdRead, check: cmdCheck, fill: cmdFill, edit: cmdEdit, py: cmdPy }[name];
 try {
   if (!cmd) {
     say(HELP);
     if (name && !/^(-h|--help|help)$/.test(name)) die(`모르는 명령: ${name}`);
   } else {
-    installIfNeeded(name);
+    if (name !== 'install') installIfNeeded(name);
     cmd(rest);
   }
 } catch (e) {

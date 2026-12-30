@@ -83,6 +83,21 @@ class Launcher(unittest.TestCase):
         self.assertEqual(len(names), 8)
         self.assertIn("{{이름_2}}", names)
 
+    def test_wrappers_for_pc_without_node(self):
+        for name in ("hwpx.ps1", "hwpx.sh"):
+            data = (ROOT / name).read_bytes()
+            self.assertTrue(data.isascii() and b"\r" not in data, name)
+        if os.name != "nt":
+            return
+        (self.dir / "글 —.md").write_text(MD, encoding="utf-8")
+        ps = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "hwpx.ps1")]
+        for args in (["new", "글 —.md", "-o", "결과 1.hwpx", "--template", "report"], ["read", "결과 1.hwpx"]):
+            r = subprocess.run([*ps, *args], cwd=self.dir, env=ENV, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("본문 ✅", r.stdout)
+        r = subprocess.run([*ps, "read", "없음.hwpx"], cwd=self.dir, env=ENV, capture_output=True)
+        self.assertEqual(r.returncode, 1)
+
     def test_skill_head_is_ascii(self):
         """Windows PowerShell 의 Get-Content 는 UTF-8 한글을 깨뜨린다. 첫 안내는 깨지지 않아야 한다."""
         body = (ROOT / "SKILL.md").read_text(encoding="utf-8").split("\n---\n", 1)[1]

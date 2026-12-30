@@ -1,1 +1,3 @@
 editor/engine/engine.patch -text
+hwpx.ps1 -text
+hwpx.sh -text
